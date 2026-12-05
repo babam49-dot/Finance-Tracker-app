@@ -116,4 +116,42 @@ class BankParserTest {
         assertEquals(25000L, parsed!!.amountMinor)
         assertEquals(0.40f, parsed.confidence, 0.01f) // Forces review
     }
+
+    @Test
+    fun telebirrParser_packagePurchase_parsedSuccessfully() {
+        val sms = "You have bought Monthly Internet Package for ETB 100.00. Your telebirr account balance is ETB 1,549.74. Transaction number: PKG9911"
+        val parsed = telebirrParser.parse("127", sms, 1794493920000L)
+
+        assertNotNull(parsed)
+        assertEquals(TransactionType.EXPENSE, parsed!!.direction)
+        assertEquals(10000L, parsed.amountMinor)
+        assertEquals(154974L, parsed.balanceAfterMinor)
+        assertEquals("TELEBIRR_PACKAGE", parsed.rawType)
+        assertEquals("Monthly Internet Package", parsed.note)
+    }
+
+    @Test
+    fun telebirrParser_amharicPackagePurchase_parsedSuccessfully() {
+        val sms = "የሳምንታዊ ኢንተርኔት ጥቅል በብር 35.00 ገዝተዋል። ቀሪ ሂሳብዎ ብር 500.00 ነው።"
+        val parsed = telebirrParser.parse("127", sms, 1794493920000L)
+
+        assertNotNull(parsed)
+        assertEquals(TransactionType.EXPENSE, parsed!!.direction)
+        assertEquals(3500L, parsed.amountMinor)
+        assertEquals(50000L, parsed.balanceAfterMinor)
+        assertEquals("TELEBIRR_PACKAGE", parsed.rawType)
+    }
+
+    @Test
+    fun cbeAndTelebirr_extractCommentFromSms() {
+        val cbeSms = "Dear Customer, Your Account 1*****3667 has been debited with ETB 500.00. Reason: House Rent. Your Current Balance is ETB 30,253.50."
+        val parsedCbe = cbeParser.parse("CBE", cbeSms, 1794493920000L)
+        assertNotNull(parsedCbe)
+        assertEquals("House Rent", parsedCbe!!.note)
+
+        val tbSms = "You have transferred ETB 150.00 to Dawit Tadesse (0911****00) on 2026-12-05. Remark: Lunch money. Your telebirr account balance is ETB 400.00."
+        val parsedTb = telebirrParser.parse("127", tbSms, 1794493920000L)
+        assertNotNull(parsedTb)
+        assertEquals("Lunch money", parsedTb!!.note)
+    }
 }

@@ -45,7 +45,8 @@ class AwashParser : BankParser {
             accountHint = "Awash Bank",
             occurredAt = receivedAt,
             confidence = 0.90f,
-            rawType = "AWASH_TRANSACTION"
+            rawType = "AWASH_TRANSACTION",
+            note = SmsTextExtractor.extractComment(body)
         )
     }
 }
@@ -83,7 +84,8 @@ class DashenParser : BankParser {
             accountHint = "Dashen Bank",
             occurredAt = receivedAt,
             confidence = 0.90f,
-            rawType = "DASHEN_TRANSACTION"
+            rawType = "DASHEN_TRANSACTION",
+            note = SmsTextExtractor.extractComment(body)
         )
     }
 }
@@ -121,7 +123,8 @@ class BoaParser : BankParser {
             accountHint = "Bank of Abyssinia",
             occurredAt = receivedAt,
             confidence = 0.90f,
-            rawType = "BOA_TRANSACTION"
+            rawType = "BOA_TRANSACTION",
+            note = SmsTextExtractor.extractComment(body)
         )
     }
 }
@@ -158,7 +161,8 @@ class GenericFallbackParser : BankParser {
             amountMinor = amountMinor,
             occurredAt = receivedAt,
             confidence = 0.40f, // Low confidence -> forces review
-            rawType = "GENERIC_SMS"
+            rawType = "GENERIC_SMS",
+            note = SmsTextExtractor.extractComment(body)
         )
     }
 }

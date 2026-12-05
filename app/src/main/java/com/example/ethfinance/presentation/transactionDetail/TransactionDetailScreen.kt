@@ -3,6 +3,8 @@ package com.example.ethfinance.presentation.transactionDetail
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,22 +15,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -42,7 +50,7 @@ import com.example.ethfinance.core.designsystem.LocalExtendedColors
 import com.example.ethfinance.core.util.DateUtils
 import com.example.ethfinance.core.util.MoneyFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionDetailScreen(
     viewModel: TransactionDetailViewModel,
@@ -51,6 +59,12 @@ fun TransactionDetailScreen(
     val state by viewModel.uiState.collectAsState()
     val extendedColors = LocalExtendedColors.current
     val tx = state.transaction
+
+    LaunchedEffect(state.isSaved) {
+        if (state.isSaved) {
+            onNavigateBack()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -64,7 +78,7 @@ fun TransactionDetailScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -76,17 +90,26 @@ fun TransactionDetailScreen(
     ) { paddingValues ->
         if (tx == null) return@Scaffold
 
-        val isIncome = tx.type.name.contains("IN")
-        val amountColor = if (isIncome) extendedColors.incomeGreen else extendedColors.expenseRed
-        val amountSign = if (isIncome) "+" else "-"
+        val isTransfer = tx.type.name.contains("TRANSFER")
+        val isIncome = tx.type.name.contains("IN") && !isTransfer
+        val amountColor = when {
+            isTransfer -> MaterialTheme.colorScheme.onSurface
+            isIncome -> extendedColors.incomeGreen
+            else -> extendedColors.expenseRed
+        }
+        val amountSign = when {
+            isTransfer -> "⇄ "
+            isIncome -> "+"
+            else -> "-"
+        }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Big Amount Card
             Card(
@@ -98,16 +121,16 @@ fun TransactionDetailScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(24.dp),
+                        .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = "$amountSign${MoneyFormatter.formatSantim(tx.amountMinor)}",
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 32.sp),
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp),
                         fontWeight = FontWeight.Bold,
                         color = amountColor
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = tx.counterpartyName ?: tx.categoryName ?: "Transaction",
                         style = MaterialTheme.typography.titleMedium,
@@ -116,7 +139,7 @@ fun TransactionDetailScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "${tx.accountName} • ${DateUtils.formatDateShort(tx.occurredAt)} ${DateUtils.formatTime(tx.occurredAt)}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -129,7 +152,7 @@ fun TransactionDetailScreen(
                 border = BorderStroke(1.dp, extendedColors.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "DETAILS",
                         style = MaterialTheme.typography.labelLarge,
@@ -137,28 +160,109 @@ fun TransactionDetailScreen(
                     )
 
                     DetailItemRow("Category", tx.categoryName ?: "Uncategorized")
-                    Divider(color = extendedColors.divider)
+                    HorizontalDivider(color = extendedColors.divider)
 
                     DetailItemRow("Account", tx.accountName)
-                    Divider(color = extendedColors.divider)
+                    HorizontalDivider(color = extendedColors.divider)
+
+                    if (!tx.note.isNullOrBlank()) {
+                        DetailItemRow("Comment / Note", tx.note)
+                        HorizontalDivider(color = extendedColors.divider)
+                    }
 
                     if (tx.reference != null) {
                         DetailItemRow("Reference", tx.reference)
-                        Divider(color = extendedColors.divider)
+                        HorizontalDivider(color = extendedColors.divider)
                     }
 
                     if (tx.balanceAfterMinor != null) {
                         DetailItemRow("Balance After", MoneyFormatter.formatSantim(tx.balanceAfterMinor))
-                        Divider(color = extendedColors.divider)
+                        HorizontalDivider(color = extendedColors.divider)
                     }
 
                     if (tx.feeMinor > 0) {
                         DetailItemRow("Fee / VAT", MoneyFormatter.formatSantim(tx.feeMinor))
-                        Divider(color = extendedColors.divider)
+                        HorizontalDivider(color = extendedColors.divider)
                     }
 
                     if (tx.sourceSender != null) {
                         DetailItemRow("Source Sender", tx.sourceSender)
+                    }
+                }
+            }
+
+            // Comment & Category Assignment Card
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, extendedColors.cardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "COMMENT & CATEGORY",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extendedColors.textLabel
+                    )
+
+                    OutlinedTextField(
+                        value = state.noteText,
+                        onValueChange = { viewModel.updateNote(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Comment / Reason (e.g. Lunch, Package, Rent)") },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = extendedColors.cardBorder
+                        ),
+                        singleLine = true
+                    )
+
+                    val filteredCategories = state.categories.filter { cat ->
+                        if (isIncome) cat.isIncomeCategory else !cat.isIncomeCategory && cat.id != 22L
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        filteredCategories.forEach { cat ->
+                            val selected = state.selectedCategoryId == cat.id
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.selectCategory(if (selected) null else cat.id) },
+                                label = { Text(cat.nameResKey, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Checkbox(
+                            checked = state.rememberRule,
+                            onCheckedChange = { viewModel.toggleRememberRule(it) }
+                        )
+                        Text(
+                            text = stringResource(R.string.action_create_rule),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Button(
+                        onClick = { viewModel.saveDetails() },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Save Category & Comment")
                     }
                 }
             }
@@ -194,16 +298,6 @@ fun TransactionDetailScreen(
                         onCheckedChange = { viewModel.toggleExcludeFromReports() }
                     )
                 }
-            }
-
-            // Quick Actions
-            OutlinedButton(
-                onClick = { /* Create rule */ },
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, extendedColors.cardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.action_create_rule))
             }
         }
     }

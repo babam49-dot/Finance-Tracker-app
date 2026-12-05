@@ -97,6 +97,8 @@ class CbeParser : BankParser {
             }
         }
 
+        val note = SmsTextExtractor.extractComment(body)
+
         return ParsedSms(
             direction = direction,
             amountMinor = amountMinor,
@@ -107,7 +109,8 @@ class CbeParser : BankParser {
             accountHint = accountHint,
             occurredAt = receivedAt,
             confidence = 0.95f,
-            rawType = if (isDebit) "CBE_DEBIT" else "CBE_CREDIT"
+            rawType = if (isDebit) "CBE_DEBIT" else "CBE_CREDIT",
+            note = note
         )
     }
 }

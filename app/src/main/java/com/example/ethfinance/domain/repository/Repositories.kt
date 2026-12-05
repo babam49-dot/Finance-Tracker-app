@@ -28,6 +28,13 @@ interface TransactionRepository {
     suspend fun updateTransaction(transaction: TransactionEntity)
     suspend fun deleteTransaction(id: Long)
     suspend fun updateCategory(transactionId: Long, categoryId: Long, createRule: Boolean)
+    suspend fun updateTransactionDetails(
+        transactionId: Long,
+        categoryId: Long?,
+        note: String?,
+        isExcludedFromReports: Boolean,
+        createRule: Boolean
+    )
 }
 
 interface AccountRepository {

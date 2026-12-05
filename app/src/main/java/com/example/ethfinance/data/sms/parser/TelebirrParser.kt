@@ -11,14 +11,18 @@ class TelebirrParser : BankParser {
     // English patterns
     private val transferredPattern = Pattern.compile("(?:transferred|transfer)\\s+(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+to\\s+([A-Za-z0-9\\s()*-]+?))?(?:\\s+on|\\.|\\n|$)", Pattern.CASE_INSENSITIVE)
     private val receivedPattern = Pattern.compile("(?:received|credited)\\s+(?:with\\s+)?(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+from\\s+([A-Za-z0-9\\s()*-]+?))?(?:\\.|\\n|$)", Pattern.CASE_INSENSITIVE)
-    private val airtimePattern = Pattern.compile("(?:bought|purchased)\\s+airtime\\s+(?:of\\s+)?(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)", Pattern.CASE_INSENSITIVE)
-    private val paidPattern = Pattern.compile("(?:paid|debited)\\s+(?:with\\s+)?(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+to\\s+([A-Za-z0-9\\s()*-]+?))?(?:\\.|\\n|$)", Pattern.CASE_INSENSITIVE)
+    private val airtimePattern = Pattern.compile("(?:bought|purchased|recharged)\\s+(?:[A-Za-z0-9\\s-]*?)airtime\\s+(?:of|for|worth)?\\s*(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)", Pattern.CASE_INSENSITIVE)
+    private val packagePattern = Pattern.compile("(?:bought|purchased|subscribed)\\s+(?:to\\s+)?(?:an?\\s+)?([A-Za-z0-9\\s+&-]*?(?:package|bundle|plan))\\s+(?:of|for|worth|with)?\\s*(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)", Pattern.CASE_INSENSITIVE)
+    private val packageAmountFirstPattern = Pattern.compile("(?:paid|spent|bought|purchased)\\s+(?:ETB|Birr|ብር)\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s+(?:for|to\\s+buy)\\s+(?:an?\\s+)?([A-Za-z0-9\\s+&-]*?(?:package|bundle|plan|airtime))", Pattern.CASE_INSENSITIVE)
+    private val paidPattern = Pattern.compile("(?:paid|debited)\\s+(?:with\\s+)?(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)(?:\\s+(?:to|for)\\s+([A-Za-z0-9\\s()*-]+?))?(?:\\.|\\n|$)", Pattern.CASE_INSENSITIVE)
     private val depositedPattern = Pattern.compile("(?:deposited)\\s+(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)", Pattern.CASE_INSENSITIVE)
 
     // Amharic patterns
     private val amhTransferredPattern = Pattern.compile("(?:ብር|ETB)?\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:ብር|ETB)?\\s*ወደ\\s+([^\\n.]+?)\\s*(?:አስተላልፈዋል|ተላልፏል)", Pattern.CASE_INSENSITIVE)
     private val amhReceivedPattern = Pattern.compile("(?:ከ\\s*([^\\n.]+?)\\s*)?(?:ብር|ETB)?\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:ብር|ETB)?\\s*(?:ተቀብለዋል|ገቢ\\s+ሆኗል)", Pattern.CASE_INSENSITIVE)
     private val amhAirtimePattern = Pattern.compile("(?:የብር|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*የአየር\\s*ሰዓት\\s*ገዝተዋል", Pattern.CASE_INSENSITIVE)
+    private val amhPackagePattern = Pattern.compile("(?:የ)?([^\\n.]*?(?:ጥቅል|ፓኬጅ))\\s*(?:በብር|በ|ብር|ETB)?\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:ብር|ETB)?\\s*(?:ገዝተዋል|ተገዝቷል)", Pattern.CASE_INSENSITIVE)
+    private val amhPackageAmountFirstPattern = Pattern.compile("(?:የብር|በብር|ብር|ETB)?\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:ብር|ETB)?\\s*(?:የ)?([^\\n.]*?(?:ጥቅል|ፓኬጅ))\\s*(?:ገዝተዋል|ተገዝቷል)", Pattern.CASE_INSENSITIVE)
     private val amhPaidPattern = Pattern.compile("(?:ብር|ETB)?\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:ብር|ETB)?\\s*ለ\\s*([^\\n.]+?)\\s*(?:ከፍለዋል|ተከፍሏል)", Pattern.CASE_INSENSITIVE)
 
     // Balance, Ref & Fee patterns
@@ -42,16 +46,21 @@ class TelebirrParser : BankParser {
         var amountMinor: Long? = null
         var counterparty: String? = null
         var rawType = "TELEBIRR_TRANSACTION"
+        var parsedNote: String? = SmsTextExtractor.extractComment(body)
 
         val trMatcher = transferredPattern.matcher(body)
         val rcMatcher = receivedPattern.matcher(body)
         val atMatcher = airtimePattern.matcher(body)
+        val pkgMatcher = packagePattern.matcher(body)
+        val pkgAmtFirstMatcher = packageAmountFirstPattern.matcher(body)
         val pdMatcher = paidPattern.matcher(body)
         val dpMatcher = depositedPattern.matcher(body)
 
         val amhTrMatcher = amhTransferredPattern.matcher(body)
         val amhRcMatcher = amhReceivedPattern.matcher(body)
         val amhAtMatcher = amhAirtimePattern.matcher(body)
+        val amhPkgMatcher = amhPackagePattern.matcher(body)
+        val amhPkgAmtFirstMatcher = amhPackageAmountFirstPattern.matcher(body)
         val amhPdMatcher = amhPaidPattern.matcher(body)
 
         when {
@@ -84,12 +93,46 @@ class TelebirrParser : BankParser {
                 amountMinor = MoneyFormatter.parseToSantim(atMatcher.group(1))
                 counterparty = "Ethio telecom Airtime"
                 rawType = "TELEBIRR_AIRTIME"
+                if (parsedNote == null) parsedNote = "Airtime"
             }
             amhAtMatcher.find() -> {
                 direction = TransactionType.EXPENSE
                 amountMinor = MoneyFormatter.parseToSantim(amhAtMatcher.group(1))
                 counterparty = "Ethio telecom Airtime"
                 rawType = "TELEBIRR_AIRTIME"
+                if (parsedNote == null) parsedNote = "የአየር ሰዓት"
+            }
+            pkgMatcher.find() -> {
+                direction = TransactionType.EXPENSE
+                val pkgName = pkgMatcher.group(1)?.trim()?.takeIf { it.isNotBlank() } ?: "Telebirr Package"
+                amountMinor = MoneyFormatter.parseToSantim(pkgMatcher.group(2))
+                counterparty = pkgName
+                rawType = "TELEBIRR_PACKAGE"
+                if (parsedNote == null) parsedNote = pkgName
+            }
+            pkgAmtFirstMatcher.find() -> {
+                direction = TransactionType.EXPENSE
+                amountMinor = MoneyFormatter.parseToSantim(pkgAmtFirstMatcher.group(1))
+                val pkgName = pkgAmtFirstMatcher.group(2)?.trim()?.takeIf { it.isNotBlank() } ?: "Telebirr Package"
+                counterparty = pkgName
+                rawType = if (pkgName.contains("airtime", ignoreCase = true)) "TELEBIRR_AIRTIME" else "TELEBIRR_PACKAGE"
+                if (parsedNote == null) parsedNote = pkgName
+            }
+            amhPkgMatcher.find() -> {
+                direction = TransactionType.EXPENSE
+                val pkgName = amhPkgMatcher.group(1)?.trim()?.takeIf { it.isNotBlank() } ?: "የቴሌብር ጥቅል"
+                amountMinor = MoneyFormatter.parseToSantim(amhPkgMatcher.group(2))
+                counterparty = pkgName
+                rawType = "TELEBIRR_PACKAGE"
+                if (parsedNote == null) parsedNote = pkgName
+            }
+            amhPkgAmtFirstMatcher.find() -> {
+                direction = TransactionType.EXPENSE
+                amountMinor = MoneyFormatter.parseToSantim(amhPkgAmtFirstMatcher.group(1))
+                val pkgName = amhPkgAmtFirstMatcher.group(2)?.trim()?.takeIf { it.isNotBlank() } ?: "የቴሌብር ጥቅል"
+                counterparty = pkgName
+                rawType = "TELEBIRR_PACKAGE"
+                if (parsedNote == null) parsedNote = pkgName
             }
             pdMatcher.find() -> {
                 direction = TransactionType.EXPENSE
@@ -149,7 +192,8 @@ class TelebirrParser : BankParser {
             accountHint = "Telebirr",
             occurredAt = receivedAt,
             confidence = 0.95f,
-            rawType = rawType
+            rawType = rawType,
+            note = parsedNote
         )
     }
 }

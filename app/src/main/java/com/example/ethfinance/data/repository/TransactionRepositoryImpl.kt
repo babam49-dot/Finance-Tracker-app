@@ -111,6 +111,45 @@ class TransactionRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun updateTransactionDetails(
+        transactionId: Long,
+        categoryId: Long?,
+        note: String?,
+        isExcludedFromReports: Boolean,
+        createRule: Boolean
+    ) {
+        val entity = transactionDao.getTransactionById(transactionId) ?: return
+        val hasCategory = categoryId != null
+        val updated = entity.copy(
+            categoryId = categoryId,
+            categorySource = if (hasCategory) CategorySource.USER else CategorySource.NONE,
+            confidence = if (hasCategory) 1.0f else 0f,
+            needsReview = !hasCategory && !isExcludedFromReports,
+            note = note?.trim()?.takeIf { it.isNotBlank() },
+            isExcludedFromReports = isExcludedFromReports,
+            updatedAt = System.currentTimeMillis()
+        )
+        transactionDao.updateTransaction(updated)
+
+        if (createRule && categoryId != null) {
+            val pattern = entity.counterpartyName?.takeIf { it.isNotBlank() } ?: note?.trim()?.takeIf { it.isNotBlank() }
+            if (pattern != null) {
+                val matchType = if (!entity.counterpartyName.isNullOrBlank()) {
+                    RuleMatchType.COUNTERPARTY_CONTAINS
+                } else {
+                    RuleMatchType.SMS_CONTAINS
+                }
+                userRuleDao.insertRule(
+                    UserRuleEntity(
+                        matchType = matchType,
+                        pattern = pattern,
+                        categoryId = categoryId
+                    )
+                )
+            }
+        }
+    }
+
     private fun TransactionEntity.toDomain(
         account: AccountEntity?,
         category: CategoryEntity?

@@ -23,14 +23,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -321,7 +331,17 @@ fun TransactionRow(
                         transaction.categoryName?.contains("Food", ignoreCase = true) == true -> Icons.Default.Restaurant
                         transaction.categoryName?.contains("Groceries", ignoreCase = true) == true -> Icons.Default.ShoppingCart
                         transaction.categoryName?.contains("Airtime", ignoreCase = true) == true -> Icons.Default.PhoneAndroid
+                        transaction.categoryName?.contains("Bills", ignoreCase = true) == true -> Icons.Default.Bolt
+                        transaction.categoryName?.contains("Rent", ignoreCase = true) == true -> Icons.Default.Home
                         transaction.categoryName?.contains("Health", ignoreCase = true) == true -> Icons.Default.LocalHospital
+                        transaction.categoryName?.contains("Education", ignoreCase = true) == true -> Icons.Default.School
+                        transaction.categoryName?.contains("Shopping", ignoreCase = true) == true -> Icons.Default.ShoppingBag
+                        transaction.categoryName?.contains("Entertainment", ignoreCase = true) == true -> Icons.Default.Movie
+                        transaction.categoryName?.contains("Family", ignoreCase = true) == true -> Icons.Default.CardGiftcard
+                        transaction.categoryName?.contains("Savings", ignoreCase = true) == true -> Icons.Default.Savings
+                        transaction.categoryName?.contains("Fees", ignoreCase = true) == true -> Icons.Default.ReceiptLong
+                        transaction.categoryName?.contains("Withdrawal", ignoreCase = true) == true -> Icons.Default.Payments
+                        transaction.categoryName?.contains("Salary", ignoreCase = true) == true -> Icons.Default.Work
                         else -> Icons.Default.Category
                     },
                     contentDescription = null,
@@ -367,6 +387,16 @@ fun TransactionRow(
                         text = transaction.accountName,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                if (!transaction.note.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = transaction.note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
             }
