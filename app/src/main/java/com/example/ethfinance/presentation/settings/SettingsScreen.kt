@@ -312,17 +312,43 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = stringResource(R.string.section_security)) {
                     Text(
-                        text = "100% Offline & On-Device",
+                        text = "On-Device Storage & Telebirr Receipts",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "This application has zero internet access permissions. Your bank SMS messages and balances never leave this phone under any circumstances.",
+                        text = "Your SMS messages and balances stay stored only on this phone. When enabled below, the app only connects to Ethio telecom (transactioninfo.ethiotelecom.et) when online to read payment comments from your Telebirr receipt links and auto-categorize them.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = extendedColors.divider)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Fetch Telebirr Receipt Comments",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Auto-read Telebirr comments & categorize when online",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.telebirrOnlineCommentsEnabled,
+                            onCheckedChange = { viewModel.onEvent(SettingsUiEvent.SetTelebirrOnlineComments(it)) }
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(16.dp))
                     OutlinedButton(
@@ -341,7 +367,7 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = stringResource(R.string.section_about)) {
                     Text(
-                        text = "Ethiopian Finance Tracker v1.0.0",
+                        text = "Ethiopian Finance Tracker v1.0.3",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

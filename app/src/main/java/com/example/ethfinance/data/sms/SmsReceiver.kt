@@ -23,6 +23,9 @@ class SmsReceiver : BroadcastReceiver() {
     lateinit var smsTransactionProcessor: SmsTransactionProcessor
 
     @Inject
+    lateinit var telebirrReceiptSyncScheduler: TelebirrReceiptSyncScheduler
+
+    @Inject
     lateinit var notificationHelper: NotificationHelper
 
     @Inject
@@ -52,6 +55,9 @@ class SmsReceiver : BroadcastReceiver() {
                     allowRecategorizeExisting = false
                 )
                 if (result != null) {
+                    if (result.hasTelebirrReceipt) {
+                        telebirrReceiptSyncScheduler.enqueue()
+                    }
                     val amountFormatted = MoneyFormatter.formatSantim(result.amountMinor)
                     val notifTitle = if (result.isInternalTransfer) {
                         "Transfer: $amountFormatted"

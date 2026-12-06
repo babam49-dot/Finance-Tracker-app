@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ethfinance.core.util.NotificationHelper
 import com.example.ethfinance.data.sms.SmsInboxReader
+import com.example.ethfinance.data.sms.TelebirrReceiptSyncScheduler
 import com.example.ethfinance.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,7 @@ data class SettingsUiState(
     val useEthiopianCalendar: Boolean = false,
     val currencyDisplay: String = "ETB",
     val keepOriginalSms: Boolean = false,
+    val telebirrOnlineCommentsEnabled: Boolean = true,
     val showModeDialog: Boolean = false
 )
 
@@ -35,6 +37,7 @@ sealed interface SettingsUiEvent {
     data class SetLanguage(val languageCode: String) : SettingsUiEvent
     data class SetEthiopianCalendar(val enabled: Boolean) : SettingsUiEvent
     data class SetCurrencyDisplay(val currency: String) : SettingsUiEvent
+    data class SetTelebirrOnlineComments(val enabled: Boolean) : SettingsUiEvent
     data object RequestToggleMode : SettingsUiEvent
     data object ConfirmSwitchMode : SettingsUiEvent
     data object DismissModeDialog : SettingsUiEvent
@@ -46,6 +49,7 @@ sealed interface SettingsUiEvent {
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val smsInboxReader: SmsInboxReader,
+    private val telebirrReceiptSyncScheduler: TelebirrReceiptSyncScheduler,
     private val notificationHelper: NotificationHelper
 ) : ViewModel() {
 
@@ -66,9 +70,10 @@ class SettingsViewModel @Inject constructor(
 
             val extraFlow = combine(
                 settingsRepository.useEthiopianCalendarFlow,
-                settingsRepository.currencyDisplayFlow
-            ) { ethCal, curr ->
-                Pair(ethCal, curr)
+                settingsRepository.currencyDisplayFlow,
+                settingsRepository.telebirrOnlineCommentsFlow
+            ) { ethCal, curr, telebirrOnline ->
+                Triple(ethCal, curr, telebirrOnline)
             }
 
             combine(baseFlow, extraFlow) { base, extra ->
@@ -79,7 +84,8 @@ class SettingsViewModel @Inject constructor(
                     boldNumbers = base[3] as Boolean,
                     language = base[4] as String,
                     useEthiopianCalendar = extra.first,
-                    currencyDisplay = extra.second
+                    currencyDisplay = extra.second,
+                    telebirrOnlineCommentsEnabled = extra.third
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -108,6 +114,14 @@ class SettingsViewModel @Inject constructor(
             }
             is SettingsUiEvent.SetCurrencyDisplay -> {
                 viewModelScope.launch { settingsRepository.setCurrencyDisplay(event.currency) }
+            }
+            is SettingsUiEvent.SetTelebirrOnlineComments -> {
+                viewModelScope.launch {
+                    settingsRepository.setTelebirrOnlineComments(event.enabled)
+                    if (event.enabled) {
+                        telebirrReceiptSyncScheduler.enqueue()
+                    }
+                }
             }
             is SettingsUiEvent.RequestToggleMode -> {
                 _uiState.update { it.copy(showModeDialog = true) }

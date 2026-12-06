@@ -14,7 +14,8 @@ data class ParsedSms(
     val occurredAt: Long,
     val confidence: Float,
     val rawType: String,
-    val note: String? = null
+    val note: String? = null,
+    val receiptUrl: String? = null
 )
 
 interface BankParser {

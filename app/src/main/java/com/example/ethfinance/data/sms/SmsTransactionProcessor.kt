@@ -18,7 +18,8 @@ data class ProcessedSmsResult(
     val transactionId: Long,
     val amountMinor: Long,
     val displayCounterparty: String,
-    val isInternalTransfer: Boolean
+    val isInternalTransfer: Boolean,
+    val hasTelebirrReceipt: Boolean = false
 )
 
 @Singleton
@@ -149,6 +150,7 @@ class SmsTransactionProcessor @Inject constructor(
             feeMinor = parsed.feeMinor,
             balanceAfterMinor = parsed.balanceAfterMinor,
             counterpartyName = txCounterparty,
+            counterpartyRef = parsed.receiptUrl,
             reference = parsed.reference,
             categoryId = if (transferInfo.isInternalTransfer) 21L else catResult?.categoryId,
             categorySource = if (transferInfo.isInternalTransfer) CategorySource.AUTO else (catResult?.source ?: CategorySource.NONE),
@@ -168,7 +170,10 @@ class SmsTransactionProcessor @Inject constructor(
             transactionId = insertedId,
             amountMinor = parsed.amountMinor,
             displayCounterparty = txCounterparty ?: account?.displayName ?: "Bank",
-            isInternalTransfer = transferInfo.isInternalTransfer
+            isInternalTransfer = transferInfo.isInternalTransfer,
+            hasTelebirrReceipt = accountType == AccountType.TELEBIRR &&
+                !transferInfo.isInternalTransfer &&
+                (!parsed.receiptUrl.isNullOrBlank() || !parsed.reference.isNullOrBlank())
         )
     }
 
@@ -181,13 +186,17 @@ class SmsTransactionProcessor @Inject constructor(
         val canUpdateCategory = !existing.isExcludedFromReports &&
             existing.categoryId == null &&
             existing.categorySource == CategorySource.NONE
-        val needsNoteOrAmount = existing.note.isNullOrBlank() || existing.amountMinor == 0L
-        if (!canUpdateCategory && !needsNoteOrAmount) return
+        val needsNoteOrAmountOrReceipt = existing.note.isNullOrBlank() ||
+            existing.amountMinor == 0L ||
+            existing.counterpartyRef.isNullOrBlank()
+        if (!canUpdateCategory && !needsNoteOrAmountOrReceipt) return
 
         val parsed = parserEngine.parse(sender, body, timestamp) ?: return
         val effectiveNote = existing.note?.takeIf { it.isNotBlank() } ?: parsed.note
         val effectiveAmount = if (existing.amountMinor == 0L && parsed.amountMinor > 0L) parsed.amountMinor else existing.amountMinor
         val effectiveCounterparty = existing.counterpartyName ?: parsed.counterparty
+        val effectiveCounterpartyRef = existing.counterpartyRef?.takeIf { it.isNotBlank() } ?: parsed.receiptUrl
+        val effectiveReference = existing.reference?.takeIf { it.isNotBlank() } ?: parsed.reference
 
         val catResult = if (canUpdateCategory) {
             categorizer.categorize(
@@ -202,13 +211,17 @@ class SmsTransactionProcessor @Inject constructor(
         val hasChanges = (catResult?.categoryId != null) ||
             (effectiveNote != existing.note) ||
             (effectiveAmount != existing.amountMinor) ||
-            (effectiveCounterparty != existing.counterpartyName)
+            (effectiveCounterparty != existing.counterpartyName) ||
+            (effectiveCounterpartyRef != existing.counterpartyRef) ||
+            (effectiveReference != existing.reference)
 
         if (hasChanges) {
             transactionDao.updateTransaction(
                 existing.copy(
                     amountMinor = effectiveAmount,
                     counterpartyName = effectiveCounterparty,
+                    counterpartyRef = effectiveCounterpartyRef,
+                    reference = effectiveReference,
                     note = effectiveNote,
                     categoryId = catResult?.categoryId ?: existing.categoryId,
                     categorySource = catResult?.let { if (it.categoryId != null) it.source else existing.categorySource } ?: existing.categorySource,

@@ -31,6 +31,8 @@ class SettingsDataStore(private val context: Context) {
         val KEY_KEEP_ORIGINAL_SMS = booleanPreferencesKey("keep_original_sms")
         val KEY_APP_LOCK = booleanPreferencesKey("app_lock")
         val KEY_TRACKED_SENDERS = stringSetPreferencesKey("tracked_senders")
+        val KEY_TELEBIRR_ONLINE_COMMENTS = booleanPreferencesKey("telebirr_online_comments")
+        val KEY_CHECKED_RECEIPTS = stringSetPreferencesKey("checked_telebirr_receipts")
     }
 
     val modeFlow: Flow<String> = context.dataStore.data.map { it[KEY_MODE] ?: "DEMO" }
@@ -42,6 +44,8 @@ class SettingsDataStore(private val context: Context) {
     val currencyDisplayFlow: Flow<String> = context.dataStore.data.map { it[KEY_CURRENCY_DISPLAY] ?: "ETB" }
     val hideAmountsFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_AMOUNTS] ?: false }
     val keepOriginalSmsFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEP_ORIGINAL_SMS] ?: false }
+    val telebirrOnlineCommentsFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_TELEBIRR_ONLINE_COMMENTS] ?: true }
+    val checkedReceiptsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_CHECKED_RECEIPTS] ?: emptySet() }
 
     suspend fun setMode(mode: String) {
         context.dataStore.edit { it[KEY_MODE] = mode }
@@ -80,5 +84,20 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setKeepOriginalSms(keep: Boolean) {
         context.dataStore.edit { it[KEY_KEEP_ORIGINAL_SMS] = keep }
+    }
+
+    suspend fun setTelebirrOnlineComments(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_TELEBIRR_ONLINE_COMMENTS] = enabled }
+    }
+
+    suspend fun markReceiptChecked(key: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_CHECKED_RECEIPTS] ?: emptySet()
+            prefs[KEY_CHECKED_RECEIPTS] = current + key
+        }
+    }
+
+    suspend fun clearCheckedReceipts() {
+        context.dataStore.edit { it.remove(KEY_CHECKED_RECEIPTS) }
     }
 }

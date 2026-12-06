@@ -27,7 +27,8 @@ class TelebirrParser : BankParser {
 
     // Balance, Ref & Fee patterns
     private val balancePattern = Pattern.compile("(?:(?:telebirr\\s+account\\s+)?balance\\s+is|your\\s+balance\\s+is|Current\\s+Balance|Balance|ቀሪ\\s+ሂሳብ(?:ዎ)?|የቴሌብር\\s+ሂሳብዎ)(?:\\s+is)?\\s+(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)", Pattern.CASE_INSENSITIVE)
-    private val txnNumberPattern = Pattern.compile("(?:Transaction\\s+(?:number|id|no)|Txn\\s*Id|የግብይት\\s+ቁጥር):?\\s*([A-Za-z0-9]+)", Pattern.CASE_INSENSITIVE)
+    private val txnNumberPattern = Pattern.compile("(?:Transaction\\s+(?:number|id|no)|Txn\\s*Id|የግብይት\\s+ቁጥር)\\s*(?:[:.]|\\s+is)?\\s*([A-Za-z0-9]+)", Pattern.CASE_INSENSITIVE)
+    private val receiptUrlPattern = Pattern.compile("(https?://transactioninfo\\.ethiotelecom\\.et/receipt[^\\s,;\"'<>\\)]+)", Pattern.CASE_INSENSITIVE)
     private val serviceChargePattern = Pattern.compile("(?:Service\\s+charge|የአገልግሎት\\s+ክፍያ)\\s+(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)", Pattern.CASE_INSENSITIVE)
 
     override fun canParse(sender: String, body: String): Boolean {
@@ -182,6 +183,24 @@ class TelebirrParser : BankParser {
             reference = txnMatcher.group(1)
         }
 
+        var receiptUrl: String? = null
+        val urlMatcher = receiptUrlPattern.matcher(body)
+        if (urlMatcher.find()) {
+            val rawUrl = urlMatcher.group(1)?.trimEnd('.', ',', ')')
+            if (!rawUrl.isNullOrBlank()) {
+                receiptUrl = if (rawUrl.startsWith("http://", ignoreCase = true)) {
+                    "https://" + rawUrl.substring(7)
+                } else {
+                    rawUrl
+                }
+                if (reference.isNullOrBlank()) {
+                    reference = receiptUrl.substringAfterLast('/').substringBefore('?').takeIf { it.isNotBlank() }
+                }
+            }
+        } else if (!reference.isNullOrBlank()) {
+            receiptUrl = "https://transactioninfo.ethiotelecom.et/receipt/$reference"
+        }
+
         return ParsedSms(
             direction = direction,
             amountMinor = amountMinor,
@@ -193,7 +212,8 @@ class TelebirrParser : BankParser {
             occurredAt = receivedAt,
             confidence = 0.95f,
             rawType = rawType,
-            note = parsedNote
+            note = parsedNote,
+            receiptUrl = receiptUrl
         )
     }
 }

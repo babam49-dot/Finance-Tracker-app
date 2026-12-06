@@ -18,6 +18,7 @@ class SmsInboxReader @Inject constructor(
     private val accountDao: AccountDao,
     private val transactionDao: TransactionDao,
     private val smsTransactionProcessor: SmsTransactionProcessor,
+    private val telebirrReceiptSyncScheduler: TelebirrReceiptSyncScheduler,
     private val notificationHelper: NotificationHelper
 ) {
 
@@ -66,6 +67,9 @@ class SmsInboxReader @Inject constructor(
         } catch (e: Exception) {
             e.printStackTrace()
         }
+
+        // Schedule background Telebirr online receipt comment lookup when internet is available
+        telebirrReceiptSyncScheduler.enqueue()
 
         // Post sync notification
         notificationHelper.notifySyncCompleted(importedCount)

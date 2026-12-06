@@ -124,6 +124,19 @@ interface TransactionDao {
     """)
     fun getBiggestExpenses(startEpoch: Long, endEpoch: Long, limit: Int, isSample: Boolean): Flow<List<TransactionEntity>>
 
+    @Query("""
+        SELECT * FROM transactions
+        WHERE isSample = 0
+        AND isExcludedFromReports = 0
+        AND (
+            counterpartyRef LIKE '%transactioninfo.ethiotelecom.et%'
+            OR ((LOWER(IFNULL(sourceSender, '')) LIKE '%127%' OR LOWER(IFNULL(sourceSender, '')) LIKE '%telebirr%')
+                AND reference IS NOT NULL AND reference != '')
+        )
+        ORDER BY occurredAt DESC
+    """)
+    suspend fun getPendingTelebirrReceiptTransactions(): List<TransactionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: TransactionEntity): Long
 

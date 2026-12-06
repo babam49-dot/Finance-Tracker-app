@@ -149,9 +149,11 @@ class BankParserTest {
         assertNotNull(parsedCbe)
         assertEquals("House Rent", parsedCbe!!.note)
 
-        val tbSms = "You have transferred ETB 150.00 to Dawit Tadesse (0911****00) on 2026-12-05. Remark: Lunch money. Your telebirr account balance is ETB 400.00."
+        val tbSms = "You have transferred ETB 150.00 to Dawit Tadesse (0911****00) on 2026-12-05. Remark: Lunch money. Your telebirr account balance is ETB 400.00. https://transactioninfo.ethiotelecom.et/receipt/DEG22SDA2M"
         val parsedTb = telebirrParser.parse("127", tbSms, 1794493920000L)
         assertNotNull(parsedTb)
         assertEquals("Lunch money", parsedTb!!.note)
+        assertEquals("DEG22SDA2M", parsedTb.reference)
+        assertEquals("https://transactioninfo.ethiotelecom.et/receipt/DEG22SDA2M", parsedTb.receiptUrl)
     }
 }

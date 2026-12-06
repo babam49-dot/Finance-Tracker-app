@@ -62,6 +62,7 @@ interface SettingsRepository {
     val useEthiopianCalendarFlow: Flow<Boolean>
     val currencyDisplayFlow: Flow<String>
     val hideAmountsFlow: Flow<Boolean>
+    val telebirrOnlineCommentsFlow: Flow<Boolean>
 
     suspend fun setMode(mode: String)
     suspend fun setTheme(theme: String)
@@ -71,6 +72,7 @@ interface SettingsRepository {
     suspend fun setEthiopianCalendar(enabled: Boolean)
     suspend fun setCurrencyDisplay(currency: String)
     suspend fun toggleHideAmounts()
+    suspend fun setTelebirrOnlineComments(enabled: Boolean)
     suspend fun switchToLiveMode()
     suspend fun switchToDemoMode()
     suspend fun deleteAllUserData()
