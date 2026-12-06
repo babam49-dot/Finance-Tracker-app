@@ -111,8 +111,13 @@ object TelebirrReceiptParser {
     }
 }
 
+data class OnlineReceiptData(
+    val comment: String? = null,
+    val counterpartyName: String? = null
+)
+
 sealed interface ReceiptFetchResult {
-    data class Success(val data: TelebirrReceiptData) : ReceiptFetchResult
+    data class Success(val data: OnlineReceiptData) : ReceiptFetchResult
     data object NotAvailable : ReceiptFetchResult
     data object NetworkError : ReceiptFetchResult
 }
@@ -148,7 +153,12 @@ class TelebirrReceiptClient @Inject constructor() {
                 val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val parsed = TelebirrReceiptParser.parseHtml(html)
                 if (parsed != null) {
-                    ReceiptFetchResult.Success(parsed)
+                    ReceiptFetchResult.Success(
+                        OnlineReceiptData(
+                            comment = parsed.effectiveComment,
+                            counterpartyName = parsed.creditedPartyName
+                        )
+                    )
                 } else {
                     ReceiptFetchResult.NotAvailable
                 }

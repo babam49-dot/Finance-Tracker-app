@@ -18,9 +18,13 @@ class CbeParser : BankParser {
     private val creditPattern = Pattern.compile("(?:credited\\s+with|credited|deposited|received|ገቢ\\s+ተደርጓል|ገቢ\\s+ሆኗል)\\s+(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)", Pattern.CASE_INSENSITIVE)
     private val altCreditPattern = Pattern.compile("(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:credited\\s+to|ገቢ\\s+ተደርጓል)", Pattern.CASE_INSENSITIVE)
 
-    // Balance pattern
+    // Balance & Receipt patterns
     private val balancePattern = Pattern.compile("(?:Current\\s+Balance|Balance|ቀሪ\\s+ሂሳብ(?:ዎ)?)(?:\\s+is)?\\s+(?:ETB|Birr|ብር)?\\s*([\\d,]+(?:\\.\\d{1,2})?)", Pattern.CASE_INSENSITIVE)
     private val receiptPattern = Pattern.compile("(?:Receipt|Txn\\s*Id|Ref(?:erence)?|የግብይት\\s+ቁጥር):?\\s*([A-Za-z0-9]+)", Pattern.CASE_INSENSITIVE)
+    private val cbeReceiptUrlPattern = Pattern.compile(
+        "(https?://(?:apps\\.cbe\\.com\\.et(?::\\d+)?/[^\\s,;\"'<>\\)]+|mbrec(?:ei|ie)pt\\.cbe\\.com\\.et/[^\\s,;\"'<>\\)]+|cbepay1\\.cbe\\.com\\.et/[^\\s,;\"'<>\\)]+))",
+        Pattern.CASE_INSENSITIVE
+    )
     private val counterpartyPattern = Pattern.compile("(?:from|to|at|ወደ|ከ)\\s+([A-Za-z0-9\\s.&'-]+?)(?:\\.|,|on|\\n|Receipt|ቀሪ|$)", Pattern.CASE_INSENSITIVE)
 
     override fun canParse(sender: String, body: String): Boolean {
@@ -92,8 +96,25 @@ class CbeParser : BankParser {
         val cpMatcher = counterpartyPattern.matcher(body)
         if (cpMatcher.find()) {
             val cp = cpMatcher.group(1)?.trim()
-            if (!cp.isNullOrBlank() && !cp.equals("Your", ignoreCase = true) && !cp.equals("Current", ignoreCase = true)) {
+            if (!cp.isNullOrBlank() &&
+                !cp.equals("Your", ignoreCase = true) &&
+                !cp.equals("Current", ignoreCase = true) &&
+                !cp.startsWith("http", ignoreCase = true)
+            ) {
                 counterparty = cp
+            }
+        }
+
+        var receiptUrl: String? = null
+        val urlMatcher = cbeReceiptUrlPattern.matcher(body)
+        if (urlMatcher.find()) {
+            val rawUrl = urlMatcher.group(1)?.trimEnd('.', ',', ')')
+            if (!rawUrl.isNullOrBlank()) {
+                receiptUrl = if (rawUrl.startsWith("http://", ignoreCase = true)) {
+                    "https://" + rawUrl.substring(7)
+                } else {
+                    rawUrl
+                }
             }
         }
 
@@ -110,7 +131,8 @@ class CbeParser : BankParser {
             occurredAt = receivedAt,
             confidence = 0.95f,
             rawType = if (isDebit) "CBE_DEBIT" else "CBE_CREDIT",
-            note = note
+            note = note,
+            receiptUrl = receiptUrl
         )
     }
 }

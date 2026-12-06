@@ -312,14 +312,14 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = stringResource(R.string.section_security)) {
                     Text(
-                        text = "On-Device Storage & Telebirr Receipts",
+                        text = "On-Device Storage & Online Receipts",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Your SMS messages and balances stay stored only on this phone. When enabled below, the app only connects to Ethio telecom (transactioninfo.ethiotelecom.et) when online to read payment comments from your Telebirr receipt links and auto-categorize them.",
+                        text = "Your SMS messages and balances stay stored only on this phone. When enabled below, the app connects only to Telebirr & CBE receipt pages when on Wi-Fi or mobile data to read payment comments and auto-categorize them.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -335,11 +335,11 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Fetch Telebirr Receipt Comments",
+                                text = "Fetch Bank & Telebirr Comments",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "Auto-read Telebirr comments & categorize when online",
+                                text = "Auto-read CBE & Telebirr comments & categorize when online",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -367,7 +367,7 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = stringResource(R.string.section_about)) {
                     Text(
-                        text = "Ethiopian Finance Tracker v1.0.3",
+                        text = "Ethiopian Finance Tracker v1.0.4",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

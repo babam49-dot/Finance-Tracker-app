@@ -130,6 +130,7 @@ interface TransactionDao {
         AND isExcludedFromReports = 0
         AND (
             counterpartyRef LIKE '%transactioninfo.ethiotelecom.et%'
+            OR counterpartyRef LIKE '%cbe.com.et%'
             OR ((LOWER(IFNULL(sourceSender, '')) LIKE '%127%' OR LOWER(IFNULL(sourceSender, '')) LIKE '%telebirr%')
                 AND reference IS NOT NULL AND reference != '')
         )

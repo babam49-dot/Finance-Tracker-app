@@ -15,7 +15,7 @@ class BankParserTest {
     @Test
     fun cbeParser_debitMessage_parsedSuccessfully() {
         // FAKE test fixture
-        val fakeSms = "Dear Customer, Your Account 1*****8018 has been debited with ETB 120.00 on 12/11/2026 at 14:32. Your Current Balance is ETB 6,194.34. Receipt: FT26316XYZ"
+        val fakeSms = "Dear Customer, Your Account 1*****8018 has been debited with ETB 120.00 on 12/11/2026 at 14:32. Your Current Balance is ETB 6,194.34. Receipt: FT26316XYZ https://apps.cbe.com.et:100/?id=FT26316XYZ12345678"
         val parsed = cbeParser.parse("CBE", fakeSms, 1794493920000L)
 
         assertNotNull(parsed)
@@ -24,6 +24,7 @@ class BankParserTest {
         assertEquals(619434L, parsed.balanceAfterMinor) // 6,194.34 ETB in santim
         assertEquals("FT26316XYZ", parsed.reference)
         assertEquals("1*****8018", parsed.accountHint)
+        assertEquals("https://apps.cbe.com.et:100/?id=FT26316XYZ12345678", parsed.receiptUrl)
     }
 
     @Test

@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.example.ethfinance.data.local.db.dao.TransactionDao
 import com.example.ethfinance.data.local.db.entity.CategorySource
 import com.example.ethfinance.data.local.prefs.SettingsDataStore
+import com.example.ethfinance.data.remote.CbeReceiptClient
 import com.example.ethfinance.data.remote.ReceiptFetchResult
 import com.example.ethfinance.data.remote.TelebirrReceiptClient
 import com.example.ethfinance.domain.categorize.Categorizer
@@ -56,7 +57,8 @@ class TelebirrReceiptSyncWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val transactionDao: TransactionDao,
     private val settingsDataStore: SettingsDataStore,
-    private val receiptClient: TelebirrReceiptClient,
+    private val telebirrReceiptClient: TelebirrReceiptClient,
+    private val cbeReceiptClient: CbeReceiptClient,
     private val categorizer: Categorizer
 ) : CoroutineWorker(appContext, params) {
 
@@ -77,19 +79,25 @@ class TelebirrReceiptSyncWorker @AssistedInject constructor(
         var encounteredNetworkError = false
 
         for (tx in pendingTxs) {
-            val target = tx.counterpartyRef?.takeIf { it.contains("transactioninfo.ethiotelecom.et", ignoreCase = true) }
-                ?: tx.reference?.takeIf { it.isNotBlank() }
-                ?: continue
+            val targetUrl = tx.counterpartyRef?.takeIf { it.startsWith("http", ignoreCase = true) }
+            val isCbeReceipt = targetUrl?.contains("cbe.com.et", ignoreCase = true) == true
+            val target = targetUrl ?: tx.reference?.takeIf { it.isNotBlank() } ?: continue
 
             val key = receiptCacheKey(tx.id, tx.rawSmsHash, tx.reference)
 
-            when (val result = receiptClient.fetchReceipt(target)) {
+            val result = if (isCbeReceipt) {
+                cbeReceiptClient.fetchReceipt(target)
+            } else {
+                telebirrReceiptClient.fetchReceipt(target)
+            }
+
+            when (result) {
                 is ReceiptFetchResult.Success -> {
                     settingsDataStore.markReceiptChecked(key)
                     val receipt = result.data
-                    val comment = receipt.effectiveComment
+                    val comment = receipt.comment
                     val updatedNote = tx.note?.takeIf { it.isNotBlank() } ?: comment
-                    val updatedCounterparty = tx.counterpartyName?.takeIf { it.isNotBlank() } ?: receipt.creditedPartyName
+                    val updatedCounterparty = tx.counterpartyName?.takeIf { it.isNotBlank() } ?: receipt.counterpartyName
 
                     val canCategorize = tx.categoryId == null || tx.categorySource != CategorySource.USER
                     val catResult = if (canCategorize && !updatedNote.isNullOrBlank()) {
@@ -107,7 +115,7 @@ class TelebirrReceiptSyncWorker @AssistedInject constructor(
                     val newConfidence = if (catResult?.categoryId != null) catResult.confidence else tx.confidence
                     val newNeedsReview = if (catResult?.categoryId != null) catResult.needsReview else tx.needsReview
 
-                    val receiptUrl = if (target.startsWith("http", ignoreCase = true)) {
+                    val storedUrl = if (target.startsWith("http", ignoreCase = true)) {
                         target
                     } else {
                         "https://transactioninfo.ethiotelecom.et/receipt/$target"
@@ -121,7 +129,7 @@ class TelebirrReceiptSyncWorker @AssistedInject constructor(
                         transactionDao.updateTransaction(
                             tx.copy(
                                 counterpartyName = updatedCounterparty,
-                                counterpartyRef = tx.counterpartyRef ?: receiptUrl,
+                                counterpartyRef = tx.counterpartyRef ?: storedUrl,
                                 note = updatedNote,
                                 categoryId = newCategoryId,
                                 categorySource = newCategorySource,

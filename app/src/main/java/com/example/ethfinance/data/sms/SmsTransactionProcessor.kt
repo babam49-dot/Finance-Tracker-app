@@ -171,9 +171,10 @@ class SmsTransactionProcessor @Inject constructor(
             amountMinor = parsed.amountMinor,
             displayCounterparty = txCounterparty ?: account?.displayName ?: "Bank",
             isInternalTransfer = transferInfo.isInternalTransfer,
-            hasTelebirrReceipt = accountType == AccountType.TELEBIRR &&
-                !transferInfo.isInternalTransfer &&
-                (!parsed.receiptUrl.isNullOrBlank() || !parsed.reference.isNullOrBlank())
+            hasTelebirrReceipt = !transferInfo.isInternalTransfer && (
+                !parsed.receiptUrl.isNullOrBlank() ||
+                    (accountType == AccountType.TELEBIRR && !parsed.reference.isNullOrBlank())
+                )
         )
     }
 
