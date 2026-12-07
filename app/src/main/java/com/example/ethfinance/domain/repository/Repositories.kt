@@ -9,6 +9,7 @@ import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
 import com.example.ethfinance.domain.model.Account
+import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.model.OverviewSummary
 import com.example.ethfinance.domain.model.Transaction
 import kotlinx.coroutines.flow.Flow
@@ -27,14 +28,16 @@ interface TransactionRepository {
     suspend fun insertTransaction(transaction: TransactionEntity): Long
     suspend fun updateTransaction(transaction: TransactionEntity)
     suspend fun deleteTransaction(id: Long)
-    suspend fun updateCategory(transactionId: Long, categoryId: Long, createRule: Boolean)
+    suspend fun updateCategory(transactionId: Long, categoryId: Long, createRule: Boolean): Int
     suspend fun updateTransactionDetails(
         transactionId: Long,
         categoryId: Long?,
         note: String?,
         isExcludedFromReports: Boolean,
         createRule: Boolean
-    )
+    ): Int
+    fun getLearnedRules(): Flow<List<LearnedRule>>
+    suspend fun deleteLearnedRule(ruleId: Long)
 }
 
 interface AccountRepository {

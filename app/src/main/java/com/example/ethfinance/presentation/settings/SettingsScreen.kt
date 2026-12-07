@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -25,6 +27,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -363,11 +367,58 @@ fun SettingsScreen(
                 }
             }
 
-            // 7. About
+            // 7. Learned Category Rules
+            item {
+                SettingsCard(title = "Learned Category Rules (${state.learnedRules.size})") {
+                    if (state.learnedRules.isEmpty()) {
+                        Text(
+                            text = "No saved merchant or keyword rules yet. Fix a category in Review to teach the app automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.learnedRules.forEach { rule ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${rule.pattern} → ${rule.categoryName}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Applied ${rule.timesApplied} time${if (rule.timesApplied == 1) "" else "s"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.onEvent(SettingsUiEvent.DeleteLearnedRule(rule.id)) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = "Delete Rule",
+                                            tint = extendedColors.expenseRed
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = extendedColors.divider)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 8. About
             item {
                 SettingsCard(title = stringResource(R.string.section_about)) {
                     Text(
-                        text = "Ethiopian Finance Tracker v1.0.4",
+                        text = "Ethiopian Finance Tracker v1.0.5",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

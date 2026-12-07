@@ -7,6 +7,7 @@ import com.example.ethfinance.data.local.db.dao.CategorySpending
 import com.example.ethfinance.data.local.db.dao.CashFlowSummary
 import com.example.ethfinance.data.local.db.dao.MerchantSpend
 import com.example.ethfinance.data.local.db.dao.TransactionDao
+import com.example.ethfinance.data.local.db.dao.UserRuleDao
 import com.example.ethfinance.data.local.db.entity.AccountEntity
 import com.example.ethfinance.data.local.db.entity.AccountType
 import com.example.ethfinance.data.local.prefs.SettingsDataStore
@@ -155,7 +156,8 @@ class ReportRepositoryImpl @Inject constructor(
 class SettingsRepositoryImpl @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val accountDao: AccountDao,
-    private val transactionDao: TransactionDao
+    private val transactionDao: TransactionDao,
+    private val userRuleDao: UserRuleDao
 ) : SettingsRepository {
 
     override val modeFlow = settingsDataStore.modeFlow
@@ -193,6 +195,7 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun deleteAllUserData() {
         accountDao.deleteAll()
         transactionDao.deleteAll()
+        userRuleDao.deleteAll()
         settingsDataStore.clearCheckedReceipts()
         settingsDataStore.setMode("DEMO")
     }

@@ -2,9 +2,11 @@ package com.example.ethfinance.domain.categorize
 
 import com.example.ethfinance.data.local.db.dao.UserRuleDao
 import com.example.ethfinance.data.local.db.entity.CategorySource
+import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.TransactionType
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -74,5 +76,29 @@ class CategorizerTest {
         assertNull(result.categoryId)
         assertEquals(CategorySource.NONE, result.source)
         assertTrue(result.needsReview)
+    }
+
+    @Test
+    fun learnedMerchantRule_autoAppliesNextTimeAndIncrementsCounter() = runTest {
+        val learnedRule = UserRuleEntity(
+            id = 10L,
+            matchType = RuleMatchType.COUNTERPARTY_CONTAINS,
+            pattern = "Abebe Kebede",
+            categoryId = 6L // Rent
+        )
+        coEvery { userRuleDao.getAllRules() } returns listOf(learnedRule)
+
+        val result = categorizer.categorize(
+            counterparty = "Abebe Kebede",
+            smsBody = "You have transferred ETB 5,000.00 to Abebe Kebede.",
+            amountMinor = 500000L,
+            note = null,
+            transactionType = TransactionType.EXPENSE
+        )
+
+        assertEquals(6L, result.categoryId)
+        assertEquals(CategorySource.RULE, result.source)
+        assertFalse(result.needsReview)
+        coVerify { userRuleDao.incrementTimesApplied(10L) }
     }
 }

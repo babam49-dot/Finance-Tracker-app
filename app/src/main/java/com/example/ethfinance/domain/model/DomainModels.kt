@@ -2,6 +2,7 @@ package com.example.ethfinance.domain.model
 
 import com.example.ethfinance.data.local.db.entity.AccountType
 import com.example.ethfinance.data.local.db.entity.CategorySource
+import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.TransactionType
 
 data class Account(
@@ -60,4 +61,13 @@ data class OverviewSummary(
     val accounts: List<Account>,
     val isSampleMode: Boolean,
     val areAmountsHidden: Boolean
+)
+
+data class LearnedRule(
+    val id: Long,
+    val pattern: String,
+    val matchType: RuleMatchType,
+    val categoryId: Long,
+    val categoryName: String,
+    val timesApplied: Int
 )

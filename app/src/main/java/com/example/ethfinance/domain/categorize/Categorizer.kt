@@ -175,14 +175,17 @@ class Categorizer @Inject constructor(
         // 1. User-defined rules always take highest precedence
         val userRules = userRuleDao.getAllRules()
         for (rule in userRules) {
+            val pattern = rule.pattern.trim()
+            if (pattern.isBlank()) continue
             val matched = when (rule.matchType) {
                 RuleMatchType.COUNTERPARTY_CONTAINS -> {
-                    (!counterparty.isNullOrBlank() && counterparty.contains(rule.pattern, ignoreCase = true)) ||
-                        (!note.isNullOrBlank() && note.contains(rule.pattern, ignoreCase = true))
+                    (!counterparty.isNullOrBlank() && counterparty.contains(pattern, ignoreCase = true)) ||
+                        (!note.isNullOrBlank() && note.contains(pattern, ignoreCase = true))
                 }
                 RuleMatchType.SMS_CONTAINS -> {
-                    smsBody.contains(rule.pattern, ignoreCase = true) ||
-                        (!note.isNullOrBlank() && note.contains(rule.pattern, ignoreCase = true))
+                    smsBody.contains(pattern, ignoreCase = true) ||
+                        (!note.isNullOrBlank() && note.contains(pattern, ignoreCase = true)) ||
+                        (!counterparty.isNullOrBlank() && counterparty.contains(pattern, ignoreCase = true))
                 }
                 RuleMatchType.AMOUNT_RANGE -> false
             }

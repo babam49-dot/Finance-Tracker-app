@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.ethfinance.core.util.NotificationHelper
 import com.example.ethfinance.data.sms.SmsInboxReader
 import com.example.ethfinance.data.sms.TelebirrReceiptSyncScheduler
+import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.repository.SettingsRepository
+import com.example.ethfinance.domain.repository.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +29,7 @@ data class SettingsUiState(
     val currencyDisplay: String = "ETB",
     val keepOriginalSms: Boolean = false,
     val telebirrOnlineCommentsEnabled: Boolean = true,
+    val learnedRules: List<LearnedRule> = emptyList(),
     val showModeDialog: Boolean = false
 )
 
@@ -38,6 +41,7 @@ sealed interface SettingsUiEvent {
     data class SetEthiopianCalendar(val enabled: Boolean) : SettingsUiEvent
     data class SetCurrencyDisplay(val currency: String) : SettingsUiEvent
     data class SetTelebirrOnlineComments(val enabled: Boolean) : SettingsUiEvent
+    data class DeleteLearnedRule(val ruleId: Long) : SettingsUiEvent
     data object RequestToggleMode : SettingsUiEvent
     data object ConfirmSwitchMode : SettingsUiEvent
     data object DismissModeDialog : SettingsUiEvent
@@ -48,6 +52,7 @@ sealed interface SettingsUiEvent {
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
+    private val transactionRepository: TransactionRepository,
     private val smsInboxReader: SmsInboxReader,
     private val telebirrReceiptSyncScheduler: TelebirrReceiptSyncScheduler,
     private val notificationHelper: NotificationHelper
@@ -76,7 +81,7 @@ class SettingsViewModel @Inject constructor(
                 Triple(ethCal, curr, telebirrOnline)
             }
 
-            combine(baseFlow, extraFlow) { base, extra ->
+            combine(baseFlow, extraFlow, transactionRepository.getLearnedRules()) { base, extra, rules ->
                 SettingsUiState(
                     mode = base[0] as String,
                     theme = base[1] as String,
@@ -85,7 +90,8 @@ class SettingsViewModel @Inject constructor(
                     language = base[4] as String,
                     useEthiopianCalendar = extra.first,
                     currencyDisplay = extra.second,
-                    telebirrOnlineCommentsEnabled = extra.third
+                    telebirrOnlineCommentsEnabled = extra.third,
+                    learnedRules = rules
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -121,6 +127,11 @@ class SettingsViewModel @Inject constructor(
                     if (event.enabled) {
                         telebirrReceiptSyncScheduler.enqueue()
                     }
+                }
+            }
+            is SettingsUiEvent.DeleteLearnedRule -> {
+                viewModelScope.launch {
+                    transactionRepository.deleteLearnedRule(event.ruleId)
                 }
             }
             is SettingsUiEvent.RequestToggleMode -> {

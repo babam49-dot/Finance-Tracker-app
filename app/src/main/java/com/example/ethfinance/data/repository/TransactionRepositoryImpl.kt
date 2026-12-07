@@ -11,6 +11,7 @@ import com.example.ethfinance.data.local.db.entity.CategorySource
 import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
+import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.model.Transaction
 import com.example.ethfinance.domain.repository.TransactionRepository
 import kotlinx.coroutines.flow.Flow
@@ -89,8 +90,8 @@ class TransactionRepositoryImpl @Inject constructor(
         transactionDao.deleteTransaction(id)
     }
 
-    override suspend fun updateCategory(transactionId: Long, categoryId: Long, createRule: Boolean) {
-        val entity = transactionDao.getTransactionById(transactionId) ?: return
+    override suspend fun updateCategory(transactionId: Long, categoryId: Long, createRule: Boolean): Int {
+        val entity = transactionDao.getTransactionById(transactionId) ?: return 0
         val updated = entity.copy(
             categoryId = categoryId,
             categorySource = CategorySource.USER,
@@ -100,15 +101,10 @@ class TransactionRepositoryImpl @Inject constructor(
         )
         transactionDao.updateTransaction(updated)
 
-        if (createRule && !entity.counterpartyName.isNullOrBlank()) {
-            userRuleDao.insertRule(
-                UserRuleEntity(
-                    matchType = RuleMatchType.COUNTERPARTY_CONTAINS,
-                    pattern = entity.counterpartyName,
-                    categoryId = categoryId
-                )
-            )
+        if (createRule && categoryId != 22L) {
+            return learnAndApplyRule(entity, entity.note, categoryId)
         }
+        return 0
     }
 
     override suspend fun updateTransactionDetails(
@@ -117,37 +113,118 @@ class TransactionRepositoryImpl @Inject constructor(
         note: String?,
         isExcludedFromReports: Boolean,
         createRule: Boolean
-    ) {
-        val entity = transactionDao.getTransactionById(transactionId) ?: return
+    ): Int {
+        val entity = transactionDao.getTransactionById(transactionId) ?: return 0
         val hasCategory = categoryId != null
+        val cleanNote = note?.trim()?.takeIf { it.isNotBlank() }
         val updated = entity.copy(
             categoryId = categoryId,
             categorySource = if (hasCategory) CategorySource.USER else CategorySource.NONE,
             confidence = if (hasCategory) 1.0f else 0f,
             needsReview = !hasCategory && !isExcludedFromReports,
-            note = note?.trim()?.takeIf { it.isNotBlank() },
+            note = cleanNote,
             isExcludedFromReports = isExcludedFromReports,
             updatedAt = System.currentTimeMillis()
         )
         transactionDao.updateTransaction(updated)
 
-        if (createRule && categoryId != null) {
-            val pattern = entity.counterpartyName?.takeIf { it.isNotBlank() } ?: note?.trim()?.takeIf { it.isNotBlank() }
-            if (pattern != null) {
-                val matchType = if (!entity.counterpartyName.isNullOrBlank()) {
-                    RuleMatchType.COUNTERPARTY_CONTAINS
-                } else {
-                    RuleMatchType.SMS_CONTAINS
-                }
-                userRuleDao.insertRule(
-                    UserRuleEntity(
-                        matchType = matchType,
-                        pattern = pattern,
-                        categoryId = categoryId
-                    )
+        if (createRule && categoryId != null && categoryId != 22L) {
+            return learnAndApplyRule(entity, cleanNote, categoryId)
+        }
+        return 0
+    }
+
+    override fun getLearnedRules(): Flow<List<LearnedRule>> {
+        return combine(
+            userRuleDao.getAllRulesFlow(),
+            categoryDao.getAllCategoriesFlow()
+        ) { rules, categories ->
+            val categoryMap = categories.associateBy { it.id }
+            rules.map { rule ->
+                LearnedRule(
+                    id = rule.id,
+                    pattern = rule.pattern,
+                    matchType = rule.matchType,
+                    categoryId = rule.categoryId,
+                    categoryName = categoryMap[rule.categoryId]?.nameResKey ?: "Category #${rule.categoryId}",
+                    timesApplied = rule.timesApplied
                 )
             }
         }
+    }
+
+    override suspend fun deleteLearnedRule(ruleId: Long) {
+        userRuleDao.deleteRule(ruleId)
+    }
+
+    private suspend fun learnAndApplyRule(
+        sourceEntity: TransactionEntity,
+        note: String?,
+        categoryId: Long
+    ): Int {
+        val merchantPattern = sourceEntity.counterpartyName?.trim()?.takeIf {
+            it.length >= 2 && !it.startsWith("Transfer:", ignoreCase = true)
+        }
+        val keywordPattern = note?.trim()?.takeIf { it.length >= 2 }
+        val pattern = merchantPattern ?: keywordPattern ?: return 0
+        val matchType = if (merchantPattern != null) {
+            RuleMatchType.COUNTERPARTY_CONTAINS
+        } else {
+            RuleMatchType.SMS_CONTAINS
+        }
+
+        val existing = userRuleDao.findByMatchTypeAndPattern(matchType, pattern)
+        val ruleId = if (existing != null) {
+            userRuleDao.updateRule(
+                existing.copy(
+                    pattern = pattern,
+                    categoryId = categoryId,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            existing.id
+        } else {
+            userRuleDao.insertRule(
+                UserRuleEntity(
+                    matchType = matchType,
+                    pattern = pattern,
+                    categoryId = categoryId
+                )
+            )
+        }
+
+        // Retroactively apply the learned rule to matching pending uncategorized items
+        val pending = transactionDao.getUncategorizedPendingTransactions(sourceEntity.isSample)
+        var appliedCount = 0
+        val now = System.currentTimeMillis()
+        for (tx in pending) {
+            if (tx.id == sourceEntity.id) continue
+            val matches = when (matchType) {
+                RuleMatchType.COUNTERPARTY_CONTAINS -> {
+                    (!tx.counterpartyName.isNullOrBlank() && tx.counterpartyName.contains(pattern, ignoreCase = true)) ||
+                        (!tx.note.isNullOrBlank() && tx.note.contains(pattern, ignoreCase = true))
+                }
+                RuleMatchType.SMS_CONTAINS -> {
+                    (!tx.note.isNullOrBlank() && tx.note.contains(pattern, ignoreCase = true)) ||
+                        (!tx.counterpartyName.isNullOrBlank() && tx.counterpartyName.contains(pattern, ignoreCase = true))
+                }
+                RuleMatchType.AMOUNT_RANGE -> false
+            }
+            if (matches) {
+                transactionDao.updateTransaction(
+                    tx.copy(
+                        categoryId = categoryId,
+                        categorySource = CategorySource.RULE,
+                        confidence = 1.0f,
+                        needsReview = false,
+                        updatedAt = now
+                    )
+                )
+                userRuleDao.incrementTimesApplied(ruleId)
+                appliedCount++
+            }
+        }
+        return appliedCount
     }
 
     private fun TransactionEntity.toDomain(

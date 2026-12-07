@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,21 +18,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
@@ -40,8 +51,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,7 +68,7 @@ import com.example.ethfinance.core.util.DateUtils
 import com.example.ethfinance.core.util.MoneyFormatter
 import com.example.ethfinance.domain.model.Transaction
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReviewScreen(
     viewModel: ReviewViewModel,
@@ -64,15 +77,120 @@ fun ReviewScreen(
     val state by viewModel.uiState.collectAsState()
     val extendedColors = LocalExtendedColors.current
     val totalPending = state.suggestions.size + state.needsCategory.size
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.feedbackMessage) {
+        val msg = state.feedbackMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.onEvent(ReviewUiEvent.ClearFeedback)
+    }
+
+    state.pickingForTransaction?.let { targetTx ->
+        val isIncome = targetTx.type.name.contains("IN")
+        val eligibleCategories = state.categories.filter { cat ->
+            if (isIncome) cat.isIncomeCategory else !cat.isIncomeCategory && cat.id != 21L && cat.id != 22L
+        }
+        val merchantOrNote = targetTx.counterpartyName?.takeIf { it.isNotBlank() }
+            ?: targetTx.note?.takeIf { it.isNotBlank() }
+
+        AlertDialog(
+            onDismissRequest = { viewModel.onEvent(ReviewUiEvent.DismissCategoryPicker) },
+            title = {
+                Column {
+                    Text(
+                        text = targetTx.counterpartyName ?: "Categorize Transaction",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = MoneyFormatter.formatSantim(targetTx.amountMinor, masked = state.areAmountsHidden),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!targetTx.note.isNullOrBlank()) {
+                        Text(
+                            text = "Comment: ${targetTx.note}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        eligibleCategories.forEach { cat ->
+                            FilterChip(
+                                selected = targetTx.categoryId == cat.id,
+                                onClick = {
+                                    viewModel.onEvent(
+                                        ReviewUiEvent.AssignCategory(
+                                            transactionId = targetTx.id,
+                                            categoryId = cat.id,
+                                            saveRule = state.saveRuleForPicker
+                                        )
+                                    )
+                                },
+                                label = { Text(cat.nameResKey, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                    }
+
+                    if (merchantOrNote != null && !merchantOrNote.startsWith("Transfer:", ignoreCase = true)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Checkbox(
+                                checked = state.saveRuleForPicker,
+                                onCheckedChange = { viewModel.onEvent(ReviewUiEvent.ToggleSaveRule(it)) }
+                            )
+                            Text(
+                                text = "Always apply for \"$merchantOrNote\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.onEvent(ReviewUiEvent.DismissCategoryPicker)
+                    onNavigateToDetail(targetTx.id)
+                }) {
+                    Text("Edit Details")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.onEvent(ReviewUiEvent.DismissCategoryPicker) }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(R.string.review_title),
-                            style = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp),
+                            style = MaterialTheme.typography.displayLarge.copy(fontSize = 26.sp),
                             fontWeight = FontWeight.Bold
                         )
                         if (totalPending > 0) {
@@ -121,7 +239,7 @@ fun ReviewScreen(
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.primary,
                 indicator = { tabPositions ->
-                    TabRowDefaults.Indicator(
+                    TabRowDefaults.SecondaryIndicator(
                         modifier = Modifier.tabIndicatorOffset(tabPositions[state.selectedTab]),
                         color = MaterialTheme.colorScheme.primary,
                         height = 3.dp
@@ -192,8 +310,8 @@ fun ReviewScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(currentItems, key = { it.id }) { tx ->
                         ReviewCard(
@@ -201,6 +319,7 @@ fun ReviewScreen(
                             isSuggestion = state.selectedTab == 0,
                             masked = state.areAmountsHidden,
                             onApprove = { viewModel.onEvent(ReviewUiEvent.ApproveSuggestion(tx.id)) },
+                            onPickCategory = { viewModel.onEvent(ReviewUiEvent.OpenCategoryPicker(tx)) },
                             onChange = { onNavigateToDetail(tx.id) },
                             onIgnore = { viewModel.onEvent(ReviewUiEvent.IgnoreTransaction(tx.id)) }
                         )
@@ -217,10 +336,14 @@ fun ReviewCard(
     isSuggestion: Boolean,
     masked: Boolean,
     onApprove: () -> Unit,
+    onPickCategory: () -> Unit,
     onChange: () -> Unit,
     onIgnore: () -> Unit
 ) {
     val extendedColors = LocalExtendedColors.current
+    val isIncome = transaction.type.name.contains("IN")
+    val amountColor = if (isIncome) extendedColors.incomeGreen else extendedColors.expenseRed
+    val amountSign = if (isIncome) "+" else "-"
 
     Card(
         shape = MaterialTheme.shapes.large,
@@ -228,13 +351,13 @@ fun ReviewCard(
         border = BorderStroke(1.dp, extendedColors.cardBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = transaction.counterpartyName ?: "Transaction",
                         style = MaterialTheme.typography.titleMedium,
@@ -246,17 +369,27 @@ fun ReviewCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (!transaction.note.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Comment: ${transaction.note}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Text(
-                    text = "-${MoneyFormatter.formatSantim(transaction.amountMinor, masked = masked)}",
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "$amountSign${MoneyFormatter.formatSantim(transaction.amountMinor, masked = masked)}",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = extendedColors.expenseRed
+                    color = amountColor
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (isSuggestion && transaction.categoryName != null) {
                 Row(
@@ -286,7 +419,7 @@ fun ReviewCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 LinearProgressIndicator(
-                    progress = transaction.confidence,
+                    progress = { transaction.confidence },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp),
@@ -295,13 +428,13 @@ fun ReviewCard(
                 )
             } else {
                 Text(
-                    text = "No category matched. Please assign one.",
+                    text = "Tap Categorize to assign & remember this merchant",
                     style = MaterialTheme.typography.bodySmall,
                     color = extendedColors.reviewOrange
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Action Buttons
             Row(
@@ -317,7 +450,18 @@ fun ReviewCard(
                     ) {
                         Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.action_approve))
+                        Text(stringResource(R.string.action_approve), fontSize = 12.sp)
+                    }
+                } else {
+                    Button(
+                        onClick = onPickCategory,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Icon(imageVector = Icons.Default.Category, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Categorize", fontSize = 12.sp)
                     }
                 }
 
@@ -327,7 +471,7 @@ fun ReviewCard(
                     border = BorderStroke(1.dp, extendedColors.cardBorder),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(stringResource(R.string.action_change))
+                    Text(stringResource(R.string.action_change), fontSize = 12.sp)
                 }
 
                 OutlinedButton(
@@ -336,7 +480,7 @@ fun ReviewCard(
                     border = BorderStroke(1.dp, extendedColors.cardBorder),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(stringResource(R.string.action_ignore))
+                    Text(stringResource(R.string.action_ignore), fontSize = 12.sp)
                 }
             }
         }

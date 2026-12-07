@@ -23,7 +23,7 @@ data class TransactionDetailUiState(
     val selectedCategoryId: Long? = null,
     val noteText: String = "",
     val isExcluded: Boolean = false,
-    val rememberRule: Boolean = false,
+    val rememberRule: Boolean = true,
     val isSaved: Boolean = false
 )
 

@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.example.ethfinance.data.local.db.entity.BudgetEntity
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
+import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.SyncStateEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
 import kotlinx.coroutines.flow.Flow
@@ -39,17 +40,26 @@ interface UserRuleDao {
     @Query("SELECT * FROM user_rules ORDER BY timesApplied DESC, createdAt DESC")
     fun getAllRulesFlow(): Flow<List<UserRuleEntity>>
 
-    @Query("SELECT * FROM user_rules")
+    @Query("SELECT * FROM user_rules ORDER BY LENGTH(pattern) DESC, timesApplied DESC, createdAt DESC")
     suspend fun getAllRules(): List<UserRuleEntity>
+
+    @Query("SELECT * FROM user_rules WHERE matchType = :matchType AND LOWER(pattern) = LOWER(:pattern) LIMIT 1")
+    suspend fun findByMatchTypeAndPattern(matchType: RuleMatchType, pattern: String): UserRuleEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRule(rule: UserRuleEntity): Long
+
+    @Update
+    suspend fun updateRule(rule: UserRuleEntity)
 
     @Query("UPDATE user_rules SET timesApplied = timesApplied + 1 WHERE id = :id")
     suspend fun incrementTimesApplied(id: Long)
 
     @Query("DELETE FROM user_rules WHERE id = :id")
     suspend fun deleteRule(id: Long)
+
+    @Query("DELETE FROM user_rules")
+    suspend fun deleteAll()
 }
 
 @Dao

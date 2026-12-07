@@ -60,6 +60,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE needsReview = 1 AND isSample = :isSample ORDER BY occurredAt DESC")
     fun getReviewTransactionsFlow(isSample: Boolean): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions WHERE isSample = :isSample AND isExcludedFromReports = 0 AND needsReview = 1 AND categoryId IS NULL")
+    suspend fun getUncategorizedPendingTransactions(isSample: Boolean): List<TransactionEntity>
+
     @Query("SELECT COUNT(*) FROM transactions WHERE needsReview = 1 AND isSample = :isSample")
     fun getPendingReviewCountFlow(isSample: Boolean): Flow<Int>
 
