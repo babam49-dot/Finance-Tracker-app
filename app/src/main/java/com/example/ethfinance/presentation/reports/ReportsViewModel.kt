@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
@@ -46,6 +47,7 @@ data class CategorySlice(
 
 data class TrendPoint(
     val label: String,
+    val axisLabel: String = label,
     val amountMinor: Long
 )
 
@@ -175,27 +177,83 @@ object ReportsAnalyticsCalculator {
     fun buildTrendPoints(
         expenseTxs: List<Transaction>,
         range: DateUtils.DateRange,
-        bucketCount: Int = 10
+        period: DateUtils.ReportPeriod = DateUtils.ReportPeriod.MONTH
     ): List<TrendPoint> {
+        val addisTz = DateUtils.ADDIS_TIME_ZONE
+        val dayFmt = SimpleDateFormat("d MMM", Locale.US).apply { timeZone = addisTz }
+        val weekdayFmt = SimpleDateFormat("EEE", Locale.US).apply { timeZone = addisTz }
+        val dayNumFmt = SimpleDateFormat("d", Locale.US).apply { timeZone = addisTz }
+        val monthShortFmt = SimpleDateFormat("MMM", Locale.US).apply { timeZone = addisTz }
+        val monthYearFmt = SimpleDateFormat("MMM yyyy", Locale.US).apply { timeZone = addisTz }
+
+        if (period == DateUtils.ReportPeriod.YEAR) {
+            val totals = LongArray(12)
+            val cal = Calendar.getInstance(addisTz)
+            for (tx in expenseTxs) {
+                cal.timeInMillis = tx.occurredAt
+                val monthIdx = cal.get(Calendar.MONTH).coerceIn(0, 11)
+                totals[monthIdx] += tx.amountMinor
+            }
+            val startCal = Calendar.getInstance(addisTz).apply { timeInMillis = range.startEpochMillis }
+            return List(12) { m ->
+                val bucketCal = (startCal.clone() as Calendar).apply {
+                    set(Calendar.MONTH, m)
+                    set(Calendar.DAY_OF_MONTH, 1)
+                }
+                TrendPoint(
+                    label = monthYearFmt.format(bucketCal.time),
+                    axisLabel = monthShortFmt.format(bucketCal.time),
+                    amountMinor = totals[m]
+                )
+            }
+        }
+
+        val dayMillis = 86_400_000L
+        val totalDays = (((range.endEpochMillis - range.startEpochMillis) / dayMillis).toInt() + 1).coerceAtLeast(1)
+
+        val useDailyBuckets = period == DateUtils.ReportPeriod.WEEK ||
+            period == DateUtils.ReportPeriod.MONTH ||
+            (period == DateUtils.ReportPeriod.CUSTOM && totalDays <= 31)
+
+        if (useDailyBuckets) {
+            val count = totalDays.coerceIn(2, 31)
+            val totals = LongArray(count)
+            for (tx in expenseTxs) {
+                val idx = ((tx.occurredAt - range.startEpochMillis) / dayMillis).toInt().coerceIn(0, count - 1)
+                totals[idx] += tx.amountMinor
+            }
+            return List(count) { i ->
+                val dayStart = range.startEpochMillis + (i.toLong() * dayMillis)
+                val date = Date(dayStart)
+                val axis = when (period) {
+                    DateUtils.ReportPeriod.WEEK -> weekdayFmt.format(date)
+                    DateUtils.ReportPeriod.MONTH -> dayNumFmt.format(date)
+                    else -> dayFmt.format(date)
+                }
+                TrendPoint(
+                    label = dayFmt.format(date),
+                    axisLabel = axis,
+                    amountMinor = totals[i]
+                )
+            }
+        }
+
+        val count = 12
         val span = (range.endEpochMillis - range.startEpochMillis + 1L).coerceAtLeast(1L)
-        val count = bucketCount.coerceAtLeast(2)
         val bucketWidth = span.toDouble() / count.toDouble()
         val totals = LongArray(count)
-
         for (tx in expenseTxs) {
             val offset = (tx.occurredAt - range.startEpochMillis).coerceAtLeast(0L)
             val idx = (offset / bucketWidth).toInt().coerceIn(0, count - 1)
             totals[idx] += tx.amountMinor
         }
 
-        val sdf = SimpleDateFormat("d MMM", Locale.US).apply {
-            timeZone = DateUtils.ADDIS_TIME_ZONE
-        }
-
         return List(count) { i ->
             val bucketStart = range.startEpochMillis + (i * bucketWidth).toLong()
+            val lbl = dayFmt.format(Date(bucketStart))
             TrendPoint(
-                label = sdf.format(Date(bucketStart)),
+                label = lbl,
+                axisLabel = lbl,
                 amountMinor = totals[i]
             )
         }
@@ -348,17 +406,9 @@ class ReportsViewModel @Inject constructor(
                         compareEnabled = compareEnabled
                     )
 
-                    val bucketCount = when (selection.period) {
-                        DateUtils.ReportPeriod.WEEK -> 7
-                        DateUtils.ReportPeriod.MONTH -> 10
-                        DateUtils.ReportPeriod.THREE_MONTHS -> 12
-                        DateUtils.ReportPeriod.YEAR -> 12
-                        DateUtils.ReportPeriod.CUSTOM -> 10
-                    }
-
-                    val currentTrend = ReportsAnalyticsCalculator.buildTrendPoints(expenseTxs, range, bucketCount)
+                    val currentTrend = ReportsAnalyticsCalculator.buildTrendPoints(expenseTxs, range, selection.period)
                     val prevTrend = if (compareEnabled && prevExpenseTxs.isNotEmpty()) {
-                        ReportsAnalyticsCalculator.buildTrendPoints(prevExpenseTxs, prevRange, bucketCount)
+                        ReportsAnalyticsCalculator.buildTrendPoints(prevExpenseTxs, prevRange, selection.period)
                     } else {
                         emptyList()
                     }

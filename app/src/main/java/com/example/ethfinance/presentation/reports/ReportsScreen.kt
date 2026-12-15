@@ -8,16 +8,20 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,6 +62,9 @@ import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -68,8 +76,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -82,6 +92,7 @@ import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -534,14 +545,29 @@ fun ReportsScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(120.dp),
+                                            .height(140.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = "No spending trend in this period",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                imageVector = Icons.Default.ShowChart,
+                                                contentDescription = null,
+                                                tint = extendedColors.textLabel,
+                                                modifier = Modifier.size(32.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = "No spending trend in this period",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = "Expenses will plot here once recorded.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extendedColors.textLabel
+                                            )
+                                        }
                                     }
                                 } else {
                                     TrendAreaChart(
@@ -549,9 +575,8 @@ fun ReportsScreen(
                                         previousPoints = if (state.compareWithPrevious) state.previousTrendPoints else emptyList(),
                                         primaryColor = MaterialTheme.colorScheme.primary,
                                         previousColor = extendedColors.textLabel.copy(alpha = 0.65f),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(160.dp)
+                                        areAmountsHidden = state.areAmountsHidden,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
 
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -746,81 +771,292 @@ fun TrendAreaChart(
     previousPoints: List<TrendPoint>,
     primaryColor: Color,
     previousColor: Color,
+    areAmountsHidden: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        if (currentPoints.isEmpty()) return@Canvas
-        val w = size.width
-        val h = size.height
-        val maxVal = maxOf(
-            currentPoints.maxOfOrNull { it.amountMinor } ?: 0L,
-            previousPoints.maxOfOrNull { it.amountMinor } ?: 0L
-        ).coerceAtLeast(1L).toFloat()
+    val extendedColors = LocalExtendedColors.current
+    if (currentPoints.isEmpty()) return
 
-        val topPad = 12.dp.toPx()
-        val bottomPad = 6.dp.toPx()
-        val usableH = (h - topPad - bottomPad).coerceAtLeast(1f)
+    var selectedIndex by remember(currentPoints) { mutableStateOf<Int?>(null) }
+    val maxVal = maxOf(
+        currentPoints.maxOfOrNull { it.amountMinor } ?: 0L,
+        previousPoints.maxOfOrNull { it.amountMinor } ?: 0L
+    ).coerceAtLeast(1L)
+    val midVal = maxVal / 2L
 
-        fun mapOffsets(points: List<TrendPoint>): List<Offset> {
-            val denom = (points.size - 1).coerceAtLeast(1)
-            return points.mapIndexed { idx, pt ->
-                val x = (idx.toFloat() / denom.toFloat()) * w
-                val y = topPad + usableH * (1f - (pt.amountMinor.toFloat() / maxVal))
-                Offset(x, y)
+    val peakIdx = currentPoints.indices.maxByOrNull { currentPoints[it].amountMinor } ?: 0
+    val xLabelIndices = remember(currentPoints) {
+        val last = currentPoints.lastIndex
+        if (last <= 0) listOf(0)
+        else if (currentPoints.size <= 7) currentPoints.indices.toList()
+        else listOf(0, last / 4, last / 2, (last * 3) / 4, last).distinct()
+    }
+
+    Column(modifier = modifier) {
+        // Tooltip bar shown on tap or drag
+        val activeIdx = selectedIndex
+        if (activeIdx != null && activeIdx in currentPoints.indices) {
+            val pt = currentPoints[activeIdx]
+            val prevPt = previousPoints.getOrNull(activeIdx)
+            Card(
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = pt.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = MoneyFormatter.formatSantim(pt.amountMinor, masked = areAmountsHidden),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryColor
+                        )
+                        if (prevPt != null) {
+                            Text(
+                                text = "Prev: ${MoneyFormatter.formatSantim(prevPt.amountMinor, masked = areAmountsHidden)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
+        } else {
+            Text(
+                text = "Tap or drag on chart for daily details",
+                style = MaterialTheme.typography.labelSmall,
+                color = extendedColors.textLabel,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
         }
 
-        // Draw previous period dashed line first (behind)
-        if (previousPoints.size >= 2) {
-            val prevOffsets = mapOffsets(previousPoints)
-            val prevPath = Path().apply {
-                moveTo(prevOffsets.first().x, prevOffsets.first().y)
-                for (p in prevOffsets) lineTo(p.x, p.y)
-            }
-            drawPath(
-                path = prevPath,
-                color = previousColor,
-                style = Stroke(
-                    width = 2.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Y-axis labels (Max, Mid, 0)
+            Column(
+                modifier = Modifier
+                    .width(74.dp)
+                    .fillMaxHeight()
+                    .padding(end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(
+                    text = MoneyFormatter.formatSantim(maxVal, masked = areAmountsHidden),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = extendedColors.textLabel,
+                    maxLines = 1
                 )
-            )
+                Text(
+                    text = MoneyFormatter.formatSantim(midVal, masked = areAmountsHidden),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = extendedColors.textLabel,
+                    maxLines = 1
+                )
+                Text(
+                    text = MoneyFormatter.formatSantim(0L, masked = areAmountsHidden),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = extendedColors.textLabel,
+                    maxLines = 1
+                )
+            }
+
+            // Chart Canvas with tap + horizontal drag interaction
+            val gridColor = extendedColors.divider
+            val surfaceColor = MaterialTheme.colorScheme.surface
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                val density = LocalDensity.current
+                val canvasWidthPx = with(density) { maxWidth.toPx() }
+
+                fun updateSelectionForX(xPx: Float) {
+                    val denom = (currentPoints.size - 1).coerceAtLeast(1)
+                    val ratio = (xPx / canvasWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    selectedIndex = (ratio * denom).roundToInt().coerceIn(0, currentPoints.lastIndex)
+                }
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(currentPoints) {
+                            detectTapGestures { offset ->
+                                val denom = (currentPoints.size - 1).coerceAtLeast(1)
+                                val ratio = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val tappedIdx = (ratio * denom).roundToInt().coerceIn(0, currentPoints.lastIndex)
+                                selectedIndex = if (selectedIndex == tappedIdx) null else tappedIdx
+                            }
+                        }
+                        .pointerInput(currentPoints) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset -> updateSelectionForX(offset.x) },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    updateSelectionForX(change.position.x)
+                                }
+                            )
+                        }
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val maxFloat = maxVal.toFloat()
+                    val topPad = 12.dp.toPx()
+                    val bottomPad = 8.dp.toPx()
+                    val usableH = (h - topPad - bottomPad).coerceAtLeast(1f)
+
+                    // Horizontal Y-axis reference gridlines (top, middle, bottom)
+                    listOf(topPad, topPad + usableH / 2f, topPad + usableH).forEach { gridY ->
+                        drawLine(
+                            color = gridColor,
+                            start = Offset(0f, gridY),
+                            end = Offset(w, gridY),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+
+                    fun mapOffsets(points: List<TrendPoint>): List<Offset> {
+                        val denom = (points.size - 1).coerceAtLeast(1)
+                        return points.mapIndexed { idx, pt ->
+                            val x = (idx.toFloat() / denom.toFloat()) * w
+                            val y = topPad + usableH * (1f - (pt.amountMinor.toFloat() / maxFloat))
+                            Offset(x, y)
+                        }
+                    }
+
+                    // Previous period dashed line
+                    val prevOffsets = if (previousPoints.size >= 2) {
+                        val mapped = mapOffsets(previousPoints)
+                        val prevPath = Path().apply {
+                            moveTo(mapped.first().x, mapped.first().y)
+                            for (p in mapped) lineTo(p.x, p.y)
+                        }
+                        drawPath(
+                            path = prevPath,
+                            color = previousColor,
+                            style = Stroke(
+                                width = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                            )
+                        )
+                        mapped
+                    } else emptyList()
+
+                    val currentOffsets = mapOffsets(currentPoints)
+                    val path = Path().apply {
+                        moveTo(currentOffsets.first().x, currentOffsets.first().y)
+                        for (p in currentOffsets) lineTo(p.x, p.y)
+                    }
+
+                    val fillPath = Path().apply {
+                        moveTo(currentOffsets.first().x, currentOffsets.first().y)
+                        for (p in currentOffsets) lineTo(p.x, p.y)
+                        lineTo(w, topPad + usableH)
+                        lineTo(0f, topPad + usableH)
+                        close()
+                    }
+
+                    drawPath(
+                        path = fillPath,
+                        color = primaryColor.copy(alpha = 0.15f)
+                    )
+
+                    drawPath(
+                        path = path,
+                        color = primaryColor,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // Highlight Peak point with halo + ring
+                    if (currentPoints[peakIdx].amountMinor > 0L) {
+                        val peakCenter = currentOffsets[peakIdx]
+                        drawCircle(
+                            color = primaryColor.copy(alpha = 0.22f),
+                            radius = 9.dp.toPx(),
+                            center = peakCenter
+                        )
+                        drawCircle(
+                            color = primaryColor,
+                            radius = 5.dp.toPx(),
+                            center = peakCenter
+                        )
+                        drawCircle(
+                            color = surfaceColor,
+                            radius = 2.dp.toPx(),
+                            center = peakCenter
+                        )
+                    }
+
+                    // Active tap/drag selection indicator
+                    val selIdx = selectedIndex
+                    if (selIdx != null && selIdx in currentOffsets.indices) {
+                        val selOffset = currentOffsets[selIdx]
+                        drawLine(
+                            color = primaryColor.copy(alpha = 0.55f),
+                            start = Offset(selOffset.x, topPad),
+                            end = Offset(selOffset.x, topPad + usableH),
+                            strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                        )
+                        drawCircle(
+                            color = primaryColor,
+                            radius = 6.dp.toPx(),
+                            center = selOffset
+                        )
+                        drawCircle(
+                            color = surfaceColor,
+                            radius = 2.5.dp.toPx(),
+                            center = selOffset
+                        )
+                        if (selIdx in prevOffsets.indices) {
+                            drawCircle(
+                                color = previousColor,
+                                radius = 4.dp.toPx(),
+                                center = prevOffsets[selIdx]
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        val currentOffsets = mapOffsets(currentPoints)
-        val path = Path().apply {
-            moveTo(currentOffsets.first().x, currentOffsets.first().y)
-            for (p in currentOffsets) lineTo(p.x, p.y)
-        }
-
-        val fillPath = Path().apply {
-            moveTo(currentOffsets.first().x, currentOffsets.first().y)
-            for (p in currentOffsets) lineTo(p.x, p.y)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-
-        drawPath(
-            path = fillPath,
-            color = primaryColor.copy(alpha = 0.15f)
-        )
-
-        drawPath(
-            path = path,
-            color = primaryColor,
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-        )
-
-        // Peak point marker
-        val peakIdx = currentPoints.indices.maxByOrNull { currentPoints[it].amountMinor } ?: 0
-        if (currentPoints[peakIdx].amountMinor > 0L) {
-            drawCircle(
-                color = primaryColor,
-                radius = 5.dp.toPx(),
-                center = currentOffsets[peakIdx]
-            )
+        // X-axis date/month labels aligned under the plot area
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 74.dp, top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            xLabelIndices.forEach { idx ->
+                Text(
+                    text = currentPoints[idx].axisLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = if (idx == selectedIndex) primaryColor else extendedColors.textLabel,
+                    fontWeight = if (idx == selectedIndex) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

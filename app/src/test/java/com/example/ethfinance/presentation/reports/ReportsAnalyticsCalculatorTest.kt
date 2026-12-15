@@ -79,4 +79,26 @@ class ReportsAnalyticsCalculatorTest {
         assertEquals(currentLen, prevLen)
         assertEquals(current.startEpochMillis - 1L, previous.endEpochMillis)
     }
+
+    @Test
+    fun buildTrendPoints_adaptsBucketsAndLabelsPerPeriod() {
+        val weekRange = DateUtils.getReportPeriodRange(DateUtils.ReportPeriod.WEEK, offset = 0)
+        val weekPoints = ReportsAnalyticsCalculator.buildTrendPoints(
+            expenseTxs = listOf(tx(1, 2L, 45000L, weekRange.startEpochMillis + 86_400_000L)),
+            range = weekRange,
+            period = DateUtils.ReportPeriod.WEEK
+        )
+        assertEquals(7, weekPoints.size)
+        assertEquals(45000L, weekPoints[1].amountMinor)
+
+        val yearRange = DateUtils.getReportPeriodRange(DateUtils.ReportPeriod.YEAR, offset = 0)
+        val yearPoints = ReportsAnalyticsCalculator.buildTrendPoints(
+            expenseTxs = emptyList(),
+            range = yearRange,
+            period = DateUtils.ReportPeriod.YEAR
+        )
+        assertEquals(12, yearPoints.size)
+        assertEquals("Jan", yearPoints[0].axisLabel)
+        assertEquals("Dec", yearPoints[11].axisLabel)
+    }
 }
