@@ -1,0 +1,82 @@
+package com.example.ethfinance.presentation.reports
+
+import com.example.ethfinance.core.util.DateUtils
+import com.example.ethfinance.data.local.db.entity.CategoryEntity
+import com.example.ethfinance.data.local.db.entity.TransactionType
+import com.example.ethfinance.domain.model.Transaction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReportsAnalyticsCalculatorTest {
+
+    private val categories = mapOf(
+        1L to CategoryEntity(1L, "transport", "Transport", "directions_car", "#3B82F6", false, sortOrder = 1),
+        2L to CategoryEntity(2L, "food", "Food & Dining", "restaurant", "#EF4444", false, sortOrder = 2),
+        4L to CategoryEntity(4L, "airtime", "Airtime & Data", "phone_android", "#8B5CF6", false, sortOrder = 4),
+        7L to CategoryEntity(7L, "health", "Health", "local_hospital", "#EC4899", false, sortOrder = 7)
+    )
+
+    private fun tx(id: Long, categoryId: Long?, amountMinor: Long, occurredAt: Long = 1_700_000_000_000L): Transaction {
+        return Transaction(
+            id = id,
+            accountId = 1L,
+            type = TransactionType.EXPENSE,
+            amountMinor = amountMinor,
+            categoryId = categoryId,
+            occurredAt = occurredAt
+        )
+    }
+
+    @Test
+    fun buildSlices_groupsUnder3PercentIntoOtherAndSortsDescending() {
+        val expenses = listOf(
+            tx(1, 2L, 80000L), // 80.0% Food
+            tx(2, 1L, 17000L), // 17.0% Transport
+            tx(3, 4L, 2000L),  // 2.0% Airtime (<3%)
+            tx(4, 7L, 1000L)   // 1.0% Health (<3%)
+        )
+
+        val slices = ReportsAnalyticsCalculator.buildSlices(
+            expenseTxs = expenses,
+            prevExpenseTxs = null,
+            categories = categories,
+            compareEnabled = false
+        )
+
+        assertEquals(3, slices.size)
+        assertEquals("Food & Dining", slices[0].categoryName)
+        assertEquals(80000L, slices[0].amountMinor)
+        assertEquals("Transport", slices[1].categoryName)
+        assertEquals("Other", slices[2].categoryName)
+        assertEquals(3000L, slices[2].amountMinor)
+        assertEquals(setOf(4L, 7L), slices[2].categoryIds)
+    }
+
+    @Test
+    fun computeComparison_handlesZeroPreviousWithoutDivisionByZero() {
+        val noPrev = ReportsAnalyticsCalculator.computeComparison(current = 50000L, previous = 0L, hasPrevPeriod = false)
+        assertFalse(noPrev.hasPreviousData)
+
+        val increase = ReportsAnalyticsCalculator.computeComparison(current = 12000L, previous = 10000L, hasPrevPeriod = true)
+        assertTrue(increase.hasPreviousData)
+        assertTrue(increase.isIncrease)
+        assertEquals(20.0, increase.percentChange, 0.01)
+
+        val decrease = ReportsAnalyticsCalculator.computeComparison(current = 8000L, previous = 10000L, hasPrevPeriod = true)
+        assertTrue(decrease.hasPreviousData)
+        assertFalse(decrease.isIncrease)
+        assertEquals(20.0, decrease.percentChange, 0.01)
+    }
+
+    @Test
+    fun getPreviousEqualPeriod_hasExactSameDuration() {
+        val current = DateUtils.getReportPeriodRange(DateUtils.ReportPeriod.MONTH, offset = 0)
+        val previous = DateUtils.getPreviousEqualPeriod(current)
+        val currentLen = current.endEpochMillis - current.startEpochMillis
+        val prevLen = previous.endEpochMillis - previous.startEpochMillis
+        assertEquals(currentLen, prevLen)
+        assertEquals(current.startEpochMillis - 1L, previous.endEpochMillis)
+    }
+}

@@ -33,6 +33,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_TRACKED_SENDERS = stringSetPreferencesKey("tracked_senders")
         val KEY_TELEBIRR_ONLINE_COMMENTS = booleanPreferencesKey("telebirr_online_comments")
         val KEY_CHECKED_RECEIPTS = stringSetPreferencesKey("checked_telebirr_receipts")
+        val KEY_COMPARE_PREVIOUS_PERIOD = booleanPreferencesKey("compare_previous_period")
     }
 
     val modeFlow: Flow<String> = context.dataStore.data.map { it[KEY_MODE] ?: "DEMO" }
@@ -46,6 +47,7 @@ class SettingsDataStore(private val context: Context) {
     val keepOriginalSmsFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEP_ORIGINAL_SMS] ?: false }
     val telebirrOnlineCommentsFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_TELEBIRR_ONLINE_COMMENTS] ?: true }
     val checkedReceiptsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_CHECKED_RECEIPTS] ?: emptySet() }
+    val comparePreviousPeriodFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_COMPARE_PREVIOUS_PERIOD] ?: false }
 
     suspend fun setMode(mode: String) {
         context.dataStore.edit { it[KEY_MODE] = mode }
@@ -99,5 +101,9 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun clearCheckedReceipts() {
         context.dataStore.edit { it.remove(KEY_CHECKED_RECEIPTS) }
+    }
+
+    suspend fun setComparePreviousPeriod(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_COMPARE_PREVIOUS_PERIOD] = enabled }
     }
 }

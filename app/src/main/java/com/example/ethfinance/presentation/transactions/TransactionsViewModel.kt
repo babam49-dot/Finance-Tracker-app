@@ -24,6 +24,7 @@ data class TransactionsUiState(
     val searchQuery: String = "",
     val customStartEpoch: Long? = null,
     val customEndEpoch: Long? = null,
+    val activeCategoryFilter: CategoryPeriodFilter? = null,
     val transactions: List<Transaction> = emptyList(),
     val totalInMinor: Long = 0L,
     val totalOutMinor: Long = 0L,
@@ -36,13 +37,15 @@ sealed interface TransactionsUiEvent {
     data class SelectPeriod(val period: DateUtils.PeriodType) : TransactionsUiEvent
     data class UpdateSearchQuery(val query: String) : TransactionsUiEvent
     data class DeleteTransaction(val transactionId: Long) : TransactionsUiEvent
+    data object ClearCategoryFilter : TransactionsUiEvent
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TransactionsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val filterBridge: TransactionsFilterBridge
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TransactionsUiState())
@@ -53,18 +56,33 @@ class TransactionsViewModel @Inject constructor(
             combine(
                 settingsRepository.modeFlow,
                 settingsRepository.hideAmountsFlow,
-                _uiState
-            ) { mode, hideAmounts, state ->
-                Triple(mode == "DEMO", hideAmounts, state.selectedPeriod)
-            }.flatMapLatest { (isSample, hideAmounts, period) ->
-                val range = DateUtils.getPeriodRange(period)
+                _uiState,
+                filterBridge.filterFlow
+            ) { mode, hideAmounts, state, catFilter ->
+                listOf(mode == "DEMO", hideAmounts, state.selectedPeriod, catFilter)
+            }.flatMapLatest { values ->
+                val isSample = values[0] as Boolean
+                val hideAmounts = values[1] as Boolean
+                val period = values[2] as DateUtils.PeriodType
+                val catFilter = values[3] as CategoryPeriodFilter?
+                val range = if (catFilter != null) {
+                    DateUtils.DateRange(catFilter.startEpochMillis, catFilter.endEpochMillis)
+                } else {
+                    DateUtils.getPeriodRange(period)
+                }
                 transactionRepository.getTransactionsInRange(range.startEpochMillis, range.endEpochMillis, isSample)
                     .combine(_uiState) { list, currentState ->
-                        val filtered = if (currentState.searchQuery.isBlank()) {
+                        val categoryFiltered = if (catFilter != null) {
+                            list.filter { tx -> !tx.isExcludedFromReports && tx.categoryId in catFilter.categoryIds }
+                        } else {
                             list
+                        }
+
+                        val filtered = if (currentState.searchQuery.isBlank()) {
+                            categoryFiltered
                         } else {
                             val q = currentState.searchQuery.lowercase()
-                            list.filter { tx ->
+                            categoryFiltered.filter { tx ->
                                 (tx.counterpartyName?.lowercase()?.contains(q) == true) ||
                                         (tx.note?.lowercase()?.contains(q) == true) ||
                                         (tx.reference?.lowercase()?.contains(q) == true)
@@ -84,6 +102,7 @@ class TransactionsViewModel @Inject constructor(
                         }
 
                         currentState.copy(
+                            activeCategoryFilter = catFilter,
                             transactions = filtered,
                             totalInMinor = totalIn,
                             totalOutMinor = totalOut,
@@ -101,6 +120,7 @@ class TransactionsViewModel @Inject constructor(
     fun onEvent(event: TransactionsUiEvent) {
         when (event) {
             is TransactionsUiEvent.SelectPeriod -> {
+                filterBridge.clear()
                 _uiState.update { it.copy(selectedPeriod = event.period) }
             }
             is TransactionsUiEvent.UpdateSearchQuery -> {
@@ -110,6 +130,9 @@ class TransactionsViewModel @Inject constructor(
                 viewModelScope.launch {
                     transactionRepository.deleteTransaction(event.transactionId)
                 }
+            }
+            is TransactionsUiEvent.ClearCategoryFilter -> {
+                filterBridge.clear()
             }
         }
     }

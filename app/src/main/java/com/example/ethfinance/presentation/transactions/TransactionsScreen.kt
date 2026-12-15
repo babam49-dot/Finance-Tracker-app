@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalHospital
@@ -138,7 +139,7 @@ fun TransactionsScreen(
                         DateUtils.PeriodType.LAST_MONTH -> stringResource(R.string.period_last_month)
                         DateUtils.PeriodType.CUSTOM -> stringResource(R.string.period_custom)
                     }
-                    val selected = state.selectedPeriod == period
+                    val selected = state.activeCategoryFilter == null && state.selectedPeriod == period
 
                     FilterChip(
                         selected = selected,
@@ -158,6 +159,29 @@ fun TransactionsScreen(
                         )
                     )
                 }
+            }
+
+            state.activeCategoryFilter?.let { catFilter ->
+                Spacer(modifier = Modifier.height(6.dp))
+                FilterChip(
+                    selected = true,
+                    onClick = { viewModel.onEvent(TransactionsUiEvent.ClearCategoryFilter) },
+                    label = { Text(catFilter.label, fontWeight = FontWeight.SemiBold) },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear filter",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = Color.White,
+                        selectedTrailingIconColor = Color.White
+                    )
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))

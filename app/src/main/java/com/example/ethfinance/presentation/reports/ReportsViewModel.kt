@@ -3,49 +3,264 @@ package com.example.ethfinance.presentation.reports
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ethfinance.core.util.DateUtils
-import com.example.ethfinance.data.local.db.dao.AccountSpending
+import com.example.ethfinance.core.util.MoneyFormatter
 import com.example.ethfinance.data.local.db.dao.CategoryDao
-import com.example.ethfinance.data.local.db.dao.CategorySpending
-import com.example.ethfinance.data.local.db.dao.MerchantSpend
+import com.example.ethfinance.data.local.db.entity.CategoryEntity
+import com.example.ethfinance.data.local.db.entity.TransactionType
 import com.example.ethfinance.domain.model.Transaction
-import com.example.ethfinance.domain.repository.ReportRepository
 import com.example.ethfinance.domain.repository.SettingsRepository
+import com.example.ethfinance.domain.repository.TransactionRepository
+import com.example.ethfinance.presentation.transactions.CategoryPeriodFilter
+import com.example.ethfinance.presentation.transactions.TransactionsFilterBridge
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.abs
+
+data class MetricComparison(
+    val hasPreviousData: Boolean,
+    val percentChange: Double = 0.0,
+    val isIncrease: Boolean = false
+)
 
 data class CategorySlice(
+    val categoryIds: Set<Long?>,
     val categoryName: String,
     val colorHex: String,
     val amountMinor: Long,
-    val percentage: Float
+    val percentage: Float,
+    val comparison: MetricComparison? = null
+)
+
+data class TrendPoint(
+    val label: String,
+    val amountMinor: Long
+)
+
+data class ReportsPeriodSelection(
+    val period: DateUtils.ReportPeriod = DateUtils.ReportPeriod.MONTH,
+    val offset: Int = 0,
+    val customStartMillis: Long? = null,
+    val customEndMillis: Long? = null
 )
 
 data class ReportsUiState(
-    val selectedPeriod: DateUtils.PeriodType = DateUtils.PeriodType.THIS_MONTH,
+    val isLoading: Boolean = true,
+    val errorMessage: String? = null,
+    val selectedPeriod: DateUtils.ReportPeriod = DateUtils.ReportPeriod.MONTH,
+    val periodOffset: Int = 0,
+    val rangeStartMillis: Long = 0L,
+    val rangeEndMillis: Long = 0L,
+    val dateRangeLabel: String = "",
+    val summaryTitle: String = "MONTHLY SUMMARY",
+    val comparePeriodSuffix: String = "vs last month",
+    val showCustomDatePicker: Boolean = false,
     val compareWithPrevious: Boolean = false,
-    val totalIncomeMinor: Long = 400000L, // 4,000.00 ETB
-    val totalExpenseMinor: Long = 67626L, // 676.26 ETB
-    val netSavedMinor: Long = 332374L, // 3,323.74 ETB
+    val hasPreviousPeriodData: Boolean = false,
+    val totalIncomeMinor: Long = 0L,
+    val totalExpenseMinor: Long = 0L,
+    val netSavedMinor: Long = 0L,
+    val expenseComparison: MetricComparison? = null,
+    val savingsComparison: MetricComparison? = null,
     val categorySlices: List<CategorySlice> = emptyList(),
-    val topMerchants: List<MerchantSpend> = emptyList(),
-    val biggestExpenses: List<Transaction> = emptyList(),
-    val accountSpendings: List<AccountSpending> = emptyList(),
+    val currentTrendPoints: List<TrendPoint> = emptyList(),
+    val previousTrendPoints: List<TrendPoint> = emptyList(),
+    val peakTrendLabel: String? = null,
+    val insights: List<String> = emptyList(),
     val areAmountsHidden: Boolean = false
 )
 
+object ReportsAnalyticsCalculator {
+
+    private val distinctPalette = listOf(
+        "#0B6B3A", "#1C7FD6", "#F07A12", "#8B5CF6",
+        "#EF4444", "#14B8A6", "#EAB308", "#EC4899",
+        "#6366F1", "#059669", "#F97316", "#0D9488",
+        "#3B82F6", "#A855F7", "#64748B"
+    )
+
+    fun buildSlices(
+        expenseTxs: List<Transaction>,
+        prevExpenseTxs: List<Transaction>?,
+        categories: Map<Long, CategoryEntity>,
+        compareEnabled: Boolean
+    ): List<CategorySlice> {
+        if (expenseTxs.isEmpty()) return emptyList()
+
+        val grouped = expenseTxs.groupBy { it.categoryId }
+        val totalExpense = expenseTxs.sumOf { it.amountMinor }
+        if (totalExpense <= 0L) return emptyList()
+
+        val prevGrouped = prevExpenseTxs?.groupBy { it.categoryId }?.mapValues { (_, list) ->
+            list.sumOf { it.amountMinor }
+        } ?: emptyMap()
+
+        val usedColors = mutableSetOf<String>()
+        fun pickDistinctColor(preferred: String?): String {
+            val upperPref = preferred?.uppercase()
+            if (upperPref != null && usedColors.add(upperPref)) return upperPref
+            val fallback = distinctPalette.firstOrNull { usedColors.add(it.uppercase()) } ?: "#64748B"
+            return fallback
+        }
+
+        val rawSlices = grouped.map { (catId, txs) ->
+            val sum = txs.sumOf { it.amountMinor }
+            val pct = (sum.toFloat() / totalExpense.toFloat()) * 100f
+            val cat = catId?.let { categories[it] }
+            val name = cat?.nameResKey ?: "Uncategorized"
+            val color = pickDistinctColor(cat?.colorHex)
+            val prevAmount = prevGrouped[catId] ?: 0L
+            val comp = if (compareEnabled) computeComparison(sum, prevAmount, hasPrevPeriod = !prevExpenseTxs.isNullOrEmpty()) else null
+
+            CategorySlice(
+                categoryIds = setOf(catId),
+                categoryName = name,
+                colorHex = color,
+                amountMinor = sum,
+                percentage = pct,
+                comparison = comp
+            )
+        }.sortedByDescending { it.amountMinor }
+
+        val major = rawSlices.filter { it.percentage >= 3f }
+        val tiny = rawSlices.filter { it.percentage < 3f }
+
+        val merged = if (tiny.size >= 2 && major.isNotEmpty()) {
+            val tinySum = tiny.sumOf { it.amountMinor }
+            val tinyPct = (tinySum.toFloat() / totalExpense.toFloat()) * 100f
+            val tinyIds = tiny.flatMap { it.categoryIds }.toSet()
+            val prevTinySum = tinyIds.sumOf { id -> prevGrouped[id] ?: 0L }
+            val tinyComp = if (compareEnabled) computeComparison(tinySum, prevTinySum, hasPrevPeriod = !prevExpenseTxs.isNullOrEmpty()) else null
+
+            val otherSlice = CategorySlice(
+                categoryIds = tinyIds,
+                categoryName = "Other",
+                colorHex = "#94A3B8",
+                amountMinor = tinySum,
+                percentage = tinyPct,
+                comparison = tinyComp
+            )
+            (major + otherSlice).sortedByDescending { it.amountMinor }
+        } else {
+            rawSlices
+        }
+
+        return merged
+    }
+
+    fun computeComparison(current: Long, previous: Long, hasPrevPeriod: Boolean): MetricComparison {
+        if (!hasPrevPeriod || previous == 0L) {
+            return MetricComparison(hasPreviousData = false)
+        }
+        val pct = ((current - previous).toDouble() / abs(previous).toDouble()) * 100.0
+        return MetricComparison(
+            hasPreviousData = true,
+            percentChange = abs(pct),
+            isIncrease = current > previous
+        )
+    }
+
+    fun buildTrendPoints(
+        expenseTxs: List<Transaction>,
+        range: DateUtils.DateRange,
+        bucketCount: Int = 10
+    ): List<TrendPoint> {
+        val span = (range.endEpochMillis - range.startEpochMillis + 1L).coerceAtLeast(1L)
+        val count = bucketCount.coerceAtLeast(2)
+        val bucketWidth = span.toDouble() / count.toDouble()
+        val totals = LongArray(count)
+
+        for (tx in expenseTxs) {
+            val offset = (tx.occurredAt - range.startEpochMillis).coerceAtLeast(0L)
+            val idx = (offset / bucketWidth).toInt().coerceIn(0, count - 1)
+            totals[idx] += tx.amountMinor
+        }
+
+        val sdf = SimpleDateFormat("d MMM", Locale.US).apply {
+            timeZone = DateUtils.ADDIS_TIME_ZONE
+        }
+
+        return List(count) { i ->
+            val bucketStart = range.startEpochMillis + (i * bucketWidth).toLong()
+            TrendPoint(
+                label = sdf.format(Date(bucketStart)),
+                amountMinor = totals[i]
+            )
+        }
+    }
+
+    fun buildInsights(
+        expenseTxs: List<Transaction>,
+        allTxs: List<Transaction>,
+        slices: List<CategorySlice>,
+        expenseComparison: MetricComparison?,
+        compareEnabled: Boolean,
+        compareSuffix: String,
+        areAmountsHidden: Boolean
+    ): List<String> {
+        if (expenseTxs.isEmpty()) {
+            return listOf("No spending recorded in this period yet.")
+        }
+
+        val insights = mutableListOf<String>()
+        val topSlice = slices.firstOrNull()
+        if (topSlice != null) {
+            insights.add(
+                "${topSlice.categoryName} accounts for ${"%.1f".format(Locale.US, topSlice.percentage)}% of your total spend."
+            )
+        }
+
+        val dayFmt = SimpleDateFormat("EEE, d MMM", Locale.US).apply {
+            timeZone = DateUtils.ADDIS_TIME_ZONE
+        }
+        val byDay = expenseTxs.groupBy { dayFmt.format(Date(it.occurredAt)) }
+            .mapValues { (_, list) -> list.sumOf { it.amountMinor } }
+        val peakDay = byDay.maxByOrNull { it.value }
+        if (peakDay != null) {
+            val amt = MoneyFormatter.formatSantim(peakDay.value, masked = areAmountsHidden)
+            insights.add("Highest spending day was ${peakDay.key} ($amt).")
+        }
+
+        val totalFees = allTxs.filter { !it.isExcludedFromReports }.sumOf { it.feeMinor }
+        if (totalFees > 0L) {
+            insights.add(
+                "Total fees and service charges paid: ${MoneyFormatter.formatSantim(totalFees, masked = areAmountsHidden)}."
+            )
+        }
+
+        if (compareEnabled && expenseComparison != null && expenseComparison.hasPreviousData) {
+            val dir = if (expenseComparison.isIncrease) "more" else "less"
+            insights.add(
+                "You spent ${"%.1f".format(Locale.US, expenseComparison.percentChange)}% $dir $compareSuffix."
+            )
+        }
+
+        return insights
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ReportsViewModel @Inject constructor(
-    private val reportRepository: ReportRepository,
+    private val transactionRepository: TransactionRepository,
     private val categoryDao: CategoryDao,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val filterBridge: TransactionsFilterBridge
 ) : ViewModel() {
 
+    private val _periodSelection = MutableStateFlow(ReportsPeriodSelection())
     private val _uiState = MutableStateFlow(ReportsUiState())
     val uiState: StateFlow<ReportsUiState> = _uiState.asStateFlow()
 
@@ -54,42 +269,218 @@ class ReportsViewModel @Inject constructor(
     }
 
     private fun loadData() {
-        val range = DateUtils.getPeriodRange(DateUtils.PeriodType.THIS_MONTH)
         viewModelScope.launch {
             combine(
-                reportRepository.getSpendingByCategory(range.startEpochMillis, range.endEpochMillis, isSample = true),
-                categoryDao.getAllCategoriesFlow(),
-                reportRepository.getTopMerchants(range.startEpochMillis, range.endEpochMillis, 5, isSample = true),
-                reportRepository.getBiggestExpenses(range.startEpochMillis, range.endEpochMillis, 5, isSample = true),
-                settingsRepository.hideAmountsFlow
-            ) { catSpends, categories, merchants, biggest, hideAmounts ->
-                val catMap = categories.associateBy { it.id }
-                val totalExp = catSpends.sumOf { it.totalMinor }.coerceAtLeast(1L)
+                _periodSelection,
+                settingsRepository.modeFlow,
+                settingsRepository.hideAmountsFlow,
+                settingsRepository.comparePreviousPeriodFlow
+            ) { selection, mode, hideAmounts, compareEnabled ->
+                Triple(selection, mode == "DEMO", Pair(hideAmounts, compareEnabled))
+            }.flatMapLatest { (selection, isSample, flags) ->
+                val (hideAmounts, compareEnabled) = flags
+                val range = DateUtils.getReportPeriodRange(
+                    period = selection.period,
+                    offset = selection.offset,
+                    customStartMillis = selection.customStartMillis,
+                    customEndMillis = selection.customEndMillis
+                )
+                val prevRange = DateUtils.getPreviousEqualPeriod(range)
 
-                val slices = catSpends.map { spend ->
-                    val cat = catMap[spend.categoryId]
-                    val pct = (spend.totalMinor.toFloat() / totalExp.toFloat()) * 100f
-                    CategorySlice(
-                        categoryName = cat?.nameResKey ?: "Other",
-                        colorHex = cat?.colorHex ?: "#94A3B8",
-                        amountMinor = spend.totalMinor,
-                        percentage = pct
+                val currentFlow = transactionRepository.getTransactionsInRange(
+                    range.startEpochMillis,
+                    range.endEpochMillis,
+                    isSample = isSample
+                )
+                val prevFlow = if (compareEnabled) {
+                    transactionRepository.getTransactionsInRange(
+                        prevRange.startEpochMillis,
+                        prevRange.endEpochMillis,
+                        isSample = isSample
                     )
+                } else {
+                    flowOf(emptyList())
                 }
 
-                _uiState.update {
-                    it.copy(
+                combine(
+                    currentFlow,
+                    prevFlow,
+                    categoryDao.getAllCategoriesFlow()
+                ) { currentTxs, prevTxs, categories ->
+                    val catMap = categories.associateBy { it.id }
+
+                    val validCurrent = currentTxs.filter { !it.isExcludedFromReports }
+                    val expenseTxs = validCurrent.filter {
+                        it.type == TransactionType.EXPENSE || it.type == TransactionType.CASH_OUT || it.type == TransactionType.FEE
+                    }
+                    val incomeTxs = validCurrent.filter {
+                        it.type == TransactionType.INCOME || it.type == TransactionType.CASH_IN
+                    }
+
+                    val totalExpense = expenseTxs.sumOf { it.amountMinor }
+                    val totalIncome = incomeTxs.sumOf { it.amountMinor }
+                    val netSaved = totalIncome - totalExpense
+
+                    val validPrev = prevTxs.filter { !it.isExcludedFromReports }
+                    val prevExpenseTxs = validPrev.filter {
+                        it.type == TransactionType.EXPENSE || it.type == TransactionType.CASH_OUT || it.type == TransactionType.FEE
+                    }
+                    val prevIncomeTxs = validPrev.filter {
+                        it.type == TransactionType.INCOME || it.type == TransactionType.CASH_IN
+                    }
+                    val prevTotalExpense = prevExpenseTxs.sumOf { it.amountMinor }
+                    val prevTotalIncome = prevIncomeTxs.sumOf { it.amountMinor }
+                    val prevNetSaved = prevTotalIncome - prevTotalExpense
+                    val hasPrevData = validPrev.isNotEmpty()
+
+                    val expenseComp = if (compareEnabled) {
+                        ReportsAnalyticsCalculator.computeComparison(totalExpense, prevTotalExpense, hasPrevPeriod = prevExpenseTxs.isNotEmpty())
+                    } else null
+
+                    val savingsComp = if (compareEnabled) {
+                        ReportsAnalyticsCalculator.computeComparison(netSaved, prevNetSaved, hasPrevPeriod = hasPrevData)
+                    } else null
+
+                    val slices = ReportsAnalyticsCalculator.buildSlices(
+                        expenseTxs = expenseTxs,
+                        prevExpenseTxs = if (compareEnabled) prevExpenseTxs else null,
+                        categories = catMap,
+                        compareEnabled = compareEnabled
+                    )
+
+                    val bucketCount = when (selection.period) {
+                        DateUtils.ReportPeriod.WEEK -> 7
+                        DateUtils.ReportPeriod.MONTH -> 10
+                        DateUtils.ReportPeriod.THREE_MONTHS -> 12
+                        DateUtils.ReportPeriod.YEAR -> 12
+                        DateUtils.ReportPeriod.CUSTOM -> 10
+                    }
+
+                    val currentTrend = ReportsAnalyticsCalculator.buildTrendPoints(expenseTxs, range, bucketCount)
+                    val prevTrend = if (compareEnabled && prevExpenseTxs.isNotEmpty()) {
+                        ReportsAnalyticsCalculator.buildTrendPoints(prevExpenseTxs, prevRange, bucketCount)
+                    } else {
+                        emptyList()
+                    }
+
+                    val peakPoint = currentTrend.maxByOrNull { it.amountMinor }?.takeIf { it.amountMinor > 0L }
+                    val peakLabel = peakPoint?.let {
+                        "Peak: ${it.label} (${MoneyFormatter.formatSantim(it.amountMinor, masked = hideAmounts)})"
+                    }
+
+                    val compareSuffix = when (selection.period) {
+                        DateUtils.ReportPeriod.WEEK -> "vs last week"
+                        DateUtils.ReportPeriod.MONTH -> "vs last month"
+                        DateUtils.ReportPeriod.THREE_MONTHS -> "vs prev 3 months"
+                        DateUtils.ReportPeriod.YEAR -> "vs last year"
+                        DateUtils.ReportPeriod.CUSTOM -> "vs prev period"
+                    }
+
+                    val summaryTitle = when (selection.period) {
+                        DateUtils.ReportPeriod.WEEK -> "WEEKLY SUMMARY"
+                        DateUtils.ReportPeriod.MONTH -> "MONTHLY SUMMARY"
+                        DateUtils.ReportPeriod.THREE_MONTHS -> "3-MONTH SUMMARY"
+                        DateUtils.ReportPeriod.YEAR -> "YEARLY SUMMARY"
+                        DateUtils.ReportPeriod.CUSTOM -> "CUSTOM SUMMARY"
+                    }
+
+                    val insights = ReportsAnalyticsCalculator.buildInsights(
+                        expenseTxs = expenseTxs,
+                        allTxs = validCurrent,
+                        slices = slices,
+                        expenseComparison = expenseComp,
+                        compareEnabled = compareEnabled,
+                        compareSuffix = compareSuffix,
+                        areAmountsHidden = hideAmounts
+                    )
+
+                    _uiState.value.copy(
+                        isLoading = false,
+                        errorMessage = null,
+                        selectedPeriod = selection.period,
+                        periodOffset = selection.offset,
+                        rangeStartMillis = range.startEpochMillis,
+                        rangeEndMillis = range.endEpochMillis,
+                        dateRangeLabel = DateUtils.formatRangeLabel(range.startEpochMillis, range.endEpochMillis),
+                        summaryTitle = summaryTitle,
+                        comparePeriodSuffix = compareSuffix,
+                        compareWithPrevious = compareEnabled,
+                        hasPreviousPeriodData = hasPrevData,
+                        totalIncomeMinor = totalIncome,
+                        totalExpenseMinor = totalExpense,
+                        netSavedMinor = netSaved,
+                        expenseComparison = expenseComp,
+                        savingsComparison = savingsComp,
                         categorySlices = slices,
-                        topMerchants = merchants,
-                        biggestExpenses = biggest,
+                        currentTrendPoints = currentTrend,
+                        previousTrendPoints = prevTrend,
+                        peakTrendLabel = peakLabel,
+                        insights = insights,
                         areAmountsHidden = hideAmounts
                     )
                 }
-            }.collect {}
+            }.catch { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = err.message ?: "Unable to load report data"
+                    )
+                }
+            }.collect { newState ->
+                _uiState.value = newState
+            }
+        }
+    }
+
+    fun selectPeriod(period: DateUtils.ReportPeriod) {
+        if (period == DateUtils.ReportPeriod.CUSTOM) {
+            _uiState.update { it.copy(showCustomDatePicker = true) }
+        } else {
+            _periodSelection.value = ReportsPeriodSelection(period = period, offset = 0)
+        }
+    }
+
+    fun applyCustomRange(startMillis: Long, endMillis: Long) {
+        _uiState.update { it.copy(showCustomDatePicker = false) }
+        _periodSelection.value = ReportsPeriodSelection(
+            period = DateUtils.ReportPeriod.CUSTOM,
+            offset = 0,
+            customStartMillis = startMillis,
+            customEndMillis = endMillis
+        )
+    }
+
+    fun dismissCustomDatePicker() {
+        _uiState.update { it.copy(showCustomDatePicker = false) }
+    }
+
+    fun shiftPeriod(delta: Int) {
+        _periodSelection.update { current ->
+            current.copy(offset = current.offset + delta)
         }
     }
 
     fun toggleCompare() {
-        _uiState.update { it.copy(compareWithPrevious = !it.compareWithPrevious) }
+        val next = !_uiState.value.compareWithPrevious
+        viewModelScope.launch {
+            settingsRepository.setComparePreviousPeriod(next)
+        }
+    }
+
+    fun openCategoryTransactions(slice: CategorySlice) {
+        val current = _uiState.value
+        filterBridge.setFilter(
+            CategoryPeriodFilter(
+                categoryIds = slice.categoryIds,
+                label = "${slice.categoryName} • ${current.dateRangeLabel}",
+                startEpochMillis = current.rangeStartMillis,
+                endEpochMillis = current.rangeEndMillis
+            )
+        )
+    }
+
+    fun retry() {
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        loadData()
     }
 }

@@ -7,6 +7,8 @@ import android.graphics.pdf.PdfDocument
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,10 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Share
@@ -31,16 +36,24 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,8 +63,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,18 +75,57 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.ethfinance.R
 import com.example.ethfinance.core.designsystem.LocalExtendedColors
+import com.example.ethfinance.core.util.DateUtils
 import com.example.ethfinance.core.util.MoneyFormatter
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(
-    viewModel: ReportsViewModel
+    viewModel: ReportsViewModel,
+    onNavigateToCategoryTransactions: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val extendedColors = LocalExtendedColors.current
     val context = LocalContext.current
+
+    if (state.showCustomDatePicker) {
+        val pickerState = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = state.rangeStartMillis.takeIf { it > 0L },
+            initialSelectedEndDateMillis = state.rangeEndMillis.takeIf { it > 0L }
+        )
+        DatePickerDialog(
+            onDismissRequest = { viewModel.dismissCustomDatePicker() },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val s = pickerState.selectedStartDateMillis
+                        val e = pickerState.selectedEndDateMillis ?: s
+                        if (s != null && e != null) {
+                            viewModel.applyCustomRange(s, e)
+                        }
+                    },
+                    enabled = pickerState.selectedStartDateMillis != null
+                ) {
+                    Text("Apply")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissCustomDatePicker() }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DateRangePicker(
+                state = pickerState,
+                modifier = Modifier.height(420.dp)
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -79,7 +133,7 @@ fun ReportsScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.reports_title),
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp),
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 26.sp),
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -90,359 +144,659 @@ fun ReportsScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // 1. Summary Card
-            item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, extendedColors.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
+        when {
+            state.isLoading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            state.errorMessage != null -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "MONTHLY SUMMARY",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = extendedColors.textLabel
+                            text = state.errorMessage ?: "Failed to load reports",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extendedColors.expenseRed
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Total Spent",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = MoneyFormatter.formatSantim(state.totalExpenseMinor, masked = state.areAmountsHidden),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = extendedColors.expenseRed
-                                )
-                            }
-
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "Net Saved",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = MoneyFormatter.formatSantim(state.netSavedMinor, includeSign = true, masked = state.areAmountsHidden),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = extendedColors.incomeGreen
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Divider(color = extendedColors.divider)
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.toggle_compare),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Switch(
-                                checked = state.compareWithPrevious,
-                                onCheckedChange = { viewModel.toggleCompare() }
-                            )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = { viewModel.retry() }) {
+                            Text("Retry")
                         }
                     }
                 }
             }
 
-            // 2. Spending by Category Donut Chart
-            item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, extendedColors.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
+            else -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = stringResource(R.string.report_spending_by_category),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(20.dp))
+                    // 0. Period Selector Chips + Date Range Bar
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(DateUtils.ReportPeriod.entries) { period ->
+                                    val selected = state.selectedPeriod == period
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { viewModel.selectPeriod(period) },
+                                        label = {
+                                            Text(
+                                                text = period.label,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                            selectedLabelColor = Color.White,
+                                            containerColor = MaterialTheme.colorScheme.surface
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = extendedColors.cardBorder,
+                                            selectedBorderColor = MaterialTheme.colorScheme.primary
+                                        )
+                                    )
+                                }
+                            }
 
-                        // Custom Donut Chart via Compose Canvas
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(200.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            DonutChart(slices = state.categorySlices)
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, extendedColors.cardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(onClick = { viewModel.shiftPeriod(-1) }) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                            contentDescription = "Previous period"
+                                        )
+                                    }
 
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "Total Spent",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = extendedColors.textLabel
-                                )
-                                Text(
-                                    text = MoneyFormatter.formatSantim(state.totalExpenseMinor, masked = state.areAmountsHidden),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                    Text(
+                                        text = state.dateRangeLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+
+                                    IconButton(
+                                        onClick = { viewModel.shiftPeriod(1) },
+                                        enabled = state.periodOffset < 0
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = "Next period"
+                                        )
+                                    }
+                                }
                             }
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(20.dp))
+                    // 1. Dynamic Summary Card
+                    item {
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, extendedColors.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp)) {
+                                Text(
+                                    text = state.summaryTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = extendedColors.textLabel
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
 
-                        // Legend
-                        state.categorySlices.forEach { slice ->
-                            val sliceColor = try {
-                                Color(android.graphics.Color.parseColor(slice.colorHex))
-                            } catch (e: Exception) {
-                                Color.Gray
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Total Spent",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = MoneyFormatter.formatSantim(state.totalExpenseMinor, masked = state.areAmountsHidden),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = extendedColors.expenseRed
+                                        )
+                                        if (state.compareWithPrevious) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            ComparisonLabel(
+                                                comparison = state.expenseComparison,
+                                                periodSuffix = state.comparePeriodSuffix,
+                                                isExpenseMetric = true
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        horizontalAlignment = Alignment.End,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "Net Saved",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = MoneyFormatter.formatSantim(state.netSavedMinor, includeSign = true, masked = state.areAmountsHidden),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (state.netSavedMinor >= 0) extendedColors.incomeGreen else extendedColors.expenseRed
+                                        )
+                                        if (state.compareWithPrevious) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            ComparisonLabel(
+                                                comparison = state.savingsComparison,
+                                                periodSuffix = state.comparePeriodSuffix,
+                                                isExpenseMetric = false
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+                                HorizontalDivider(color = extendedColors.divider)
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.toggle_compare),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Switch(
+                                        checked = state.compareWithPrevious,
+                                        onCheckedChange = { viewModel.toggleCompare() }
+                                    )
+                                }
                             }
+                        }
+                    }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 2. Spending by Category Donut Chart
+                    item {
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, extendedColors.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp)) {
+                                Text(
+                                    text = stringResource(R.string.report_spending_by_category),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                if (state.categorySlices.isEmpty() || state.totalExpenseMinor <= 0L) {
                                     Box(
                                         modifier = Modifier
-                                            .size(10.dp)
-                                            .background(sliceColor, CircleShape)
+                                            .fillMaxWidth()
+                                            .height(140.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No spending in this period",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(200.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        DonutChart(
+                                            slices = state.categorySlices,
+                                            onSliceClick = { slice ->
+                                                viewModel.openCategoryTransactions(slice)
+                                                onNavigateToCategoryTransactions()
+                                            }
+                                        )
+
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = "Total Spent",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extendedColors.textLabel
+                                            )
+                                            Text(
+                                                text = MoneyFormatter.formatSantim(state.totalExpenseMinor, masked = state.areAmountsHidden),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    // Legend (sorted highest amount first, clickable)
+                                    state.categorySlices.forEach { slice ->
+                                        val sliceColor = parseColorSafe(slice.colorHex)
+
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    viewModel.openCategoryTransactions(slice)
+                                                    onNavigateToCategoryTransactions()
+                                                }
+                                                .padding(vertical = 6.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(10.dp)
+                                                            .background(sliceColor, CircleShape)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = slice.categoryName,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = "%.1f%%".format(Locale.US, slice.percentage),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = extendedColors.textLabel
+                                                    )
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Text(
+                                                        text = MoneyFormatter.formatSantim(slice.amountMinor, masked = state.areAmountsHidden),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                            }
+
+                                            if (state.compareWithPrevious) {
+                                                val comp = slice.comparison
+                                                if (comp != null && comp.hasPreviousData) {
+                                                    val arrow = if (comp.isIncrease) "▲" else "▼"
+                                                    val color = if (comp.isIncrease) extendedColors.expenseRed else extendedColors.incomeGreen
+                                                    Text(
+                                                        text = "$arrow ${"%.1f".format(Locale.US, comp.percentChange)}% ${state.comparePeriodSuffix}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = color,
+                                                        modifier = Modifier.padding(start = 18.dp, top = 2.dp)
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = if (state.hasPreviousPeriodData) "No prior spend" else "No data to compare",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = extendedColors.textLabel,
+                                                        modifier = Modifier.padding(start = 18.dp, top = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Spending Trend Area Chart
+                    item {
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, extendedColors.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.report_spending_trend),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (state.compareWithPrevious && state.previousTrendPoints.isNotEmpty()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Text(
+                                                text = "— Current",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = "-- Previous",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extendedColors.textLabel
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                if (state.currentTrendPoints.all { it.amountMinor == 0L } && state.previousTrendPoints.all { it.amountMinor == 0L }) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(120.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No spending trend in this period",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    TrendAreaChart(
+                                        currentPoints = state.currentTrendPoints,
+                                        previousPoints = if (state.compareWithPrevious) state.previousTrendPoints else emptyList(),
+                                        primaryColor = MaterialTheme.colorScheme.primary,
+                                        previousColor = extendedColors.textLabel.copy(alpha = 0.65f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(160.dp)
+                                    )
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    state.peakTrendLabel?.let { peak ->
+                                        Text(
+                                            text = peak,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (state.compareWithPrevious && state.previousTrendPoints.isEmpty()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Previous period: No data to compare",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = extendedColors.textLabel
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Smart Insights
+                    item {
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lightbulb,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = slice.categoryName,
-                                        style = MaterialTheme.typography.bodyMedium
+                                        text = stringResource(R.string.report_insights),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                state.insights.forEach { insight ->
                                     Text(
-                                        text = "%.1f%%".format(slice.percentage),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = extendedColors.textLabel
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = MoneyFormatter.formatSantim(slice.amountMinor, masked = state.areAmountsHidden),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = "• $insight",
+                                        style = MaterialTheme.typography.bodyMedium
                                     )
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // 3. Spending Trend Area Chart
-            item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, extendedColors.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = stringResource(R.string.report_spending_trend),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
+                    // 5. Export Actions
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { exportCsv(context, state) },
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, extendedColors.cardBorder),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(imageVector = Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.action_export_csv))
+                            }
 
-                        TrendAreaChart(
-                            primaryColor = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Peak: 12 Nov (1,240.00 ETB)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            // 4. Smart Insights
-            item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Lightbulb,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.report_insights),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Button(
+                                onClick = { exportPdf(context, state) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.action_export_pdf))
+                            }
                         }
-                        Text(
-                            text = "• Food & Dining accounts for 26.7% of your total spend this month.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = "• Your highest spending day this week was Friday.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = "• Total fees and service charges paid: 1.14 ETB.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(24.dp))
                     }
                 }
-            }
-
-            // 5. Export Actions
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { exportCsv(context, state) },
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, extendedColors.cardBorder),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(imageVector = Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_export_csv))
-                    }
-
-                    Button(
-                        onClick = { exportPdf(context, state) },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_export_pdf))
-                    }
-                }
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(32.dp))
             }
         }
     }
 }
 
 @Composable
-fun DonutChart(slices: List<CategorySlice>) {
-    Canvas(modifier = Modifier.size(180.dp)) {
+private fun ComparisonLabel(
+    comparison: MetricComparison?,
+    periodSuffix: String,
+    isExpenseMetric: Boolean
+) {
+    val extendedColors = LocalExtendedColors.current
+    if (comparison == null || !comparison.hasPreviousData) {
+        Text(
+            text = "No data to compare",
+            style = MaterialTheme.typography.labelSmall,
+            color = extendedColors.textLabel
+        )
+        return
+    }
+
+    val arrow = if (comparison.isIncrease) "▲" else "▼"
+    val color = if (isExpenseMetric) {
+        if (comparison.isIncrease) extendedColors.expenseRed else extendedColors.incomeGreen
+    } else {
+        if (comparison.isIncrease) extendedColors.incomeGreen else extendedColors.expenseRed
+    }
+
+    Text(
+        text = "$arrow ${"%.1f".format(Locale.US, comparison.percentChange)}% $periodSuffix",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = color
+    )
+}
+
+@Composable
+fun DonutChart(
+    slices: List<CategorySlice>,
+    onSliceClick: (CategorySlice) -> Unit = {}
+) {
+    Canvas(
+        modifier = Modifier
+            .size(180.dp)
+            .pointerInput(slices) {
+                detectTapGestures { offset ->
+                    if (slices.isEmpty()) return@detectTapGestures
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val dx = offset.x - cx
+                    val dy = offset.y - cy
+                    val dist = hypot(dx, dy)
+                    val outerRadius = minOf(size.width, size.height) / 2f
+                    val innerRadius = (outerRadius - 40.dp.toPx()).coerceAtLeast(0f)
+                    if (dist < innerRadius || dist > outerRadius) return@detectTapGestures
+
+                    // Angle in degrees starting from -90 deg (top) clockwise [0..360)
+                    var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
+                    if (angle < 0f) angle += 360f
+
+                    var accum = 0f
+                    for (slice in slices) {
+                        val sweep = (slice.percentage / 100f) * 360f
+                        if (angle >= accum && angle <= accum + sweep) {
+                            onSliceClick(slice)
+                            break
+                        }
+                        accum += sweep
+                    }
+                }
+            }
+    ) {
         val strokeWidth = 26.dp.toPx()
         val radius = (size.minDimension - strokeWidth) / 2
         val centerOffset = Offset(size.width / 2, size.height / 2)
 
         var startAngle = -90f
 
-        if (slices.isEmpty()) {
+        slices.forEach { slice ->
+            val sweep = (slice.percentage / 100f) * 360f
+            val sliceColor = parseColorSafe(slice.colorHex)
+
             drawArc(
-                color = Color.LightGray.copy(alpha = 0.4f),
-                startAngle = 0f,
-                sweepAngle = 360f,
+                color = sliceColor,
+                startAngle = startAngle,
+                sweepAngle = sweep,
                 useCenter = false,
                 topLeft = Offset(centerOffset.x - radius, centerOffset.y - radius),
                 size = Size(radius * 2, radius * 2),
                 style = Stroke(width = strokeWidth)
             )
-        } else {
-            slices.forEach { slice ->
-                val sweep = (slice.percentage / 100f) * 360f
-                val sliceColor = try {
-                    Color(android.graphics.Color.parseColor(slice.colorHex))
-                } catch (e: Exception) {
-                    Color.Gray
-                }
 
-                drawArc(
-                    color = sliceColor,
-                    startAngle = startAngle,
-                    sweepAngle = sweep,
-                    useCenter = false,
-                    topLeft = Offset(centerOffset.x - radius, centerOffset.y - radius),
-                    size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = strokeWidth)
-                )
-
-                startAngle += sweep
-            }
+            startAngle += sweep
         }
     }
 }
 
 @Composable
 fun TrendAreaChart(
+    currentPoints: List<TrendPoint>,
+    previousPoints: List<TrendPoint>,
     primaryColor: Color,
+    previousColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
+        if (currentPoints.isEmpty()) return@Canvas
         val w = size.width
         val h = size.height
+        val maxVal = maxOf(
+            currentPoints.maxOfOrNull { it.amountMinor } ?: 0L,
+            previousPoints.maxOfOrNull { it.amountMinor } ?: 0L
+        ).coerceAtLeast(1L).toFloat()
 
-        val points = listOf(
-            Offset(0f, h * 0.8f),
-            Offset(w * 0.15f, h * 0.7f),
-            Offset(w * 0.35f, h * 0.85f),
-            Offset(w * 0.55f, h * 0.2f), // Peak
-            Offset(w * 0.75f, h * 0.6f),
-            Offset(w, h * 0.5f)
-        )
+        val topPad = 12.dp.toPx()
+        val bottomPad = 6.dp.toPx()
+        val usableH = (h - topPad - bottomPad).coerceAtLeast(1f)
 
-        val path = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            for (p in points) {
-                lineTo(p.x, p.y)
+        fun mapOffsets(points: List<TrendPoint>): List<Offset> {
+            val denom = (points.size - 1).coerceAtLeast(1)
+            return points.mapIndexed { idx, pt ->
+                val x = (idx.toFloat() / denom.toFloat()) * w
+                val y = topPad + usableH * (1f - (pt.amountMinor.toFloat() / maxVal))
+                Offset(x, y)
             }
         }
 
-        val fillPath = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            for (p in points) {
-                lineTo(p.x, p.y)
+        // Draw previous period dashed line first (behind)
+        if (previousPoints.size >= 2) {
+            val prevOffsets = mapOffsets(previousPoints)
+            val prevPath = Path().apply {
+                moveTo(prevOffsets.first().x, prevOffsets.first().y)
+                for (p in prevOffsets) lineTo(p.x, p.y)
             }
+            drawPath(
+                path = prevPath,
+                color = previousColor,
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                )
+            )
+        }
+
+        val currentOffsets = mapOffsets(currentPoints)
+        val path = Path().apply {
+            moveTo(currentOffsets.first().x, currentOffsets.first().y)
+            for (p in currentOffsets) lineTo(p.x, p.y)
+        }
+
+        val fillPath = Path().apply {
+            moveTo(currentOffsets.first().x, currentOffsets.first().y)
+            for (p in currentOffsets) lineTo(p.x, p.y)
             lineTo(w, h)
             lineTo(0f, h)
             close()
@@ -460,11 +814,22 @@ fun TrendAreaChart(
         )
 
         // Peak point marker
-        drawCircle(
-            color = primaryColor,
-            radius = 5.dp.toPx(),
-            center = points[3]
-        )
+        val peakIdx = currentPoints.indices.maxByOrNull { currentPoints[it].amountMinor } ?: 0
+        if (currentPoints[peakIdx].amountMinor > 0L) {
+            drawCircle(
+                color = primaryColor,
+                radius = 5.dp.toPx(),
+                center = currentOffsets[peakIdx]
+            )
+        }
+    }
+}
+
+private fun parseColorSafe(hex: String): Color {
+    return try {
+        Color(android.graphics.Color.parseColor(hex))
+    } catch (_: Exception) {
+        Color.Gray
     }
 }
 
@@ -472,10 +837,11 @@ private fun exportCsv(context: Context, state: ReportsUiState) {
     try {
         val file = File(context.cacheDir, "eth_finance_report.csv")
         file.bufferedWriter().use { writer ->
-            writer.write("Category,Amount (ETB),Percentage\n")
+            writer.write("Period,${state.dateRangeLabel}\n")
+            writer.write("Category,Amount,Percentage\n")
             for (slice in state.categorySlices) {
-                val amt = slice.amountMinor / 100.0
-                writer.write("${slice.categoryName},$amt,${slice.percentage}%\n")
+                val amt = MoneyFormatter.formatSantim(slice.amountMinor)
+                writer.write("\"${slice.categoryName}\",\"$amt\",${"%.1f".format(Locale.US, slice.percentage)}%\n")
             }
         }
         shareFile(context, file, "text/csv")
@@ -500,26 +866,32 @@ private fun exportPdf(context: Context, state: ReportsUiState) {
 
         paint.textSize = 12f
         paint.isFakeBoldText = false
-        canvas.drawText("Total Income: ${state.totalIncomeMinor / 100.0} ETB", 40f, 100f, paint)
-        canvas.drawText("Total Expenses: ${state.totalExpenseMinor / 100.0} ETB", 40f, 120f, paint)
-        canvas.drawText("Net Flow: ${state.netSavedMinor / 100.0} ETB", 40f, 140f, paint)
+        canvas.drawText("Period: ${state.dateRangeLabel}", 40f, 85f, paint)
+        canvas.drawText("Total Income: ${MoneyFormatter.formatSantim(state.totalIncomeMinor)}", 40f, 110f, paint)
+        canvas.drawText("Total Expenses: ${MoneyFormatter.formatSantim(state.totalExpenseMinor)}", 40f, 130f, paint)
+        canvas.drawText("Net Saved: ${MoneyFormatter.formatSantim(state.netSavedMinor, includeSign = true)}", 40f, 150f, paint)
 
-        var y = 180f
+        var y = 190f
         canvas.drawText("Category Breakdown:", 40f, y, paint)
         y += 20f
 
         for (slice in state.categorySlices) {
-            canvas.drawText("${slice.categoryName}: ${slice.amountMinor / 100.0} ETB (%.1f%%)".format(slice.percentage), 60f, y, paint)
+            canvas.drawText(
+                "${slice.categoryName}: ${MoneyFormatter.formatSantim(slice.amountMinor)} (${"%.1f".format(Locale.US, slice.percentage)}%)",
+                60f,
+                y,
+                paint
+            )
             y += 20f
         }
 
         document.finishPage(page)
 
         val file = File(context.cacheDir, "eth_finance_report.pdf")
-        val output = FileOutputStream(file)
-        document.writeTo(output)
+        FileOutputStream(file).use { output ->
+            document.writeTo(output)
+        }
         document.close()
-        output.close()
 
         shareFile(context, file, "application/pdf")
     } catch (e: Exception) {
@@ -528,7 +900,7 @@ private fun exportPdf(context: Context, state: ReportsUiState) {
 }
 
 private fun shareFile(context: Context, file: File, mimeType: String) {
-    val uri = androidx.core.content.FileProvider.getUriForFile(
+    val uri = FileProvider.getUriForFile(
         context,
         "${context.packageName}.fileprovider",
         file

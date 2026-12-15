@@ -197,7 +197,17 @@ fun AppNavigation(
 
             composable(Screen.Reports.route) {
                 val viewModel: ReportsViewModel = hiltViewModel()
-                ReportsScreen(viewModel = viewModel)
+                ReportsScreen(
+                    viewModel = viewModel,
+                    onNavigateToCategoryTransactions = {
+                        navController.navigate(Screen.Transactions.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                )
             }
 
             composable(Screen.Review.route) {

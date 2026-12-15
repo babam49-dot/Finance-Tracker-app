@@ -169,6 +169,7 @@ class SettingsRepositoryImpl @Inject constructor(
     override val currencyDisplayFlow = settingsDataStore.currencyDisplayFlow
     override val hideAmountsFlow = settingsDataStore.hideAmountsFlow
     override val telebirrOnlineCommentsFlow = settingsDataStore.telebirrOnlineCommentsFlow
+    override val comparePreviousPeriodFlow = settingsDataStore.comparePreviousPeriodFlow
 
     override suspend fun setMode(mode: String) = settingsDataStore.setMode(mode)
     override suspend fun setTheme(theme: String) = settingsDataStore.setTheme(theme)
@@ -179,6 +180,7 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setCurrencyDisplay(currency: String) = settingsDataStore.setCurrencyDisplay(currency)
     override suspend fun toggleHideAmounts() = settingsDataStore.toggleHideAmounts()
     override suspend fun setTelebirrOnlineComments(enabled: Boolean) = settingsDataStore.setTelebirrOnlineComments(enabled)
+    override suspend fun setComparePreviousPeriod(enabled: Boolean) = settingsDataStore.setComparePreviousPeriod(enabled)
 
     override suspend fun switchToLiveMode() {
         // Clear demo sample data only; real data is never cleared

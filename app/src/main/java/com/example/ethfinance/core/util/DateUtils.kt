@@ -112,4 +112,122 @@ object DateUtils {
     enum class PeriodType {
         DAYS_7, DAYS_30, THIS_MONTH, LAST_MONTH, CUSTOM
     }
+
+    enum class ReportPeriod(val label: String) {
+        WEEK("Week"),
+        MONTH("Month"),
+        THREE_MONTHS("3 Months"),
+        YEAR("Year"),
+        CUSTOM("Custom")
+    }
+
+    fun getReportPeriodRange(
+        period: ReportPeriod,
+        offset: Int = 0,
+        customStartMillis: Long? = null,
+        customEndMillis: Long? = null,
+        referenceMillis: Long = System.currentTimeMillis()
+    ): DateRange {
+        val cal = Calendar.getInstance(ADDIS_TIME_ZONE).apply {
+            timeInMillis = referenceMillis
+        }
+
+        return when (period) {
+            ReportPeriod.WEEK -> {
+                cal.firstDayOfWeek = Calendar.MONDAY
+                cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                setStartOfDay(cal)
+                cal.add(Calendar.WEEK_OF_YEAR, offset)
+                val start = cal.timeInMillis
+                cal.add(Calendar.DAY_OF_YEAR, 6)
+                setEndOfDay(cal)
+                DateRange(start, cal.timeInMillis)
+            }
+            ReportPeriod.MONTH -> {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                setStartOfDay(cal)
+                cal.add(Calendar.MONTH, offset)
+                val start = cal.timeInMillis
+                cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                setEndOfDay(cal)
+                DateRange(start, cal.timeInMillis)
+            }
+            ReportPeriod.THREE_MONTHS -> {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                setStartOfDay(cal)
+                cal.add(Calendar.MONTH, (offset * 3) - 2)
+                val start = cal.timeInMillis
+                cal.add(Calendar.MONTH, 2)
+                cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                setEndOfDay(cal)
+                DateRange(start, cal.timeInMillis)
+            }
+            ReportPeriod.YEAR -> {
+                cal.set(Calendar.MONTH, Calendar.JANUARY)
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                setStartOfDay(cal)
+                cal.add(Calendar.YEAR, offset)
+                val start = cal.timeInMillis
+                cal.set(Calendar.MONTH, Calendar.DECEMBER)
+                cal.set(Calendar.DAY_OF_MONTH, 31)
+                setEndOfDay(cal)
+                DateRange(start, cal.timeInMillis)
+            }
+            ReportPeriod.CUSTOM -> {
+                val baseStart = customStartMillis ?: run {
+                    cal.set(Calendar.DAY_OF_MONTH, 1)
+                    setStartOfDay(cal)
+                    cal.timeInMillis
+                }
+                val baseEnd = customEndMillis ?: run {
+                    val endCal = Calendar.getInstance(ADDIS_TIME_ZONE).apply { timeInMillis = referenceMillis }
+                    setEndOfDay(endCal)
+                    endCal.timeInMillis
+                }
+                val sCal = Calendar.getInstance(ADDIS_TIME_ZONE).apply { timeInMillis = minOf(baseStart, baseEnd) }
+                setStartOfDay(sCal)
+                val eCal = Calendar.getInstance(ADDIS_TIME_ZONE).apply { timeInMillis = maxOf(baseStart, baseEnd) }
+                setEndOfDay(eCal)
+                val span = (eCal.timeInMillis - sCal.timeInMillis + 1L).coerceAtLeast(86_400_000L)
+                DateRange(
+                    startEpochMillis = sCal.timeInMillis + (offset * span),
+                    endEpochMillis = eCal.timeInMillis + (offset * span)
+                )
+            }
+        }
+    }
+
+    fun getPreviousEqualPeriod(range: DateRange): DateRange {
+        val duration = (range.endEpochMillis - range.startEpochMillis + 1L).coerceAtLeast(86_400_000L)
+        val prevEnd = range.startEpochMillis - 1L
+        val prevStart = prevEnd - duration + 1L
+        return DateRange(prevStart, prevEnd)
+    }
+
+    fun formatRangeLabel(startMillis: Long, endMillis: Long): String {
+        val startCal = Calendar.getInstance(ADDIS_TIME_ZONE).apply { timeInMillis = startMillis }
+        val endCal = Calendar.getInstance(ADDIS_TIME_ZONE).apply { timeInMillis = endMillis }
+        val sameYear = startCal.get(Calendar.YEAR) == endCal.get(Calendar.YEAR)
+        val startFmt = SimpleDateFormat(if (sameYear) "d MMM" else "d MMM yyyy", Locale.US).apply {
+            timeZone = ADDIS_TIME_ZONE
+        }
+        val endFmt = SimpleDateFormat("d MMM yyyy", Locale.US).apply {
+            timeZone = ADDIS_TIME_ZONE
+        }
+        return "${startFmt.format(Date(startMillis))} - ${endFmt.format(Date(endMillis))}"
+    }
+
+    private fun setStartOfDay(cal: Calendar) {
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+    }
+
+    private fun setEndOfDay(cal: Calendar) {
+        cal.set(Calendar.HOUR_OF_DAY, 23)
+        cal.set(Calendar.MINUTE, 59)
+        cal.set(Calendar.SECOND, 59)
+        cal.set(Calendar.MILLISECOND, 999)
+    }
 }
