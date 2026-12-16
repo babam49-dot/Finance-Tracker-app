@@ -9,6 +9,7 @@ import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.TransactionType
 import com.example.ethfinance.data.sms.parser.ParsedSms
 import com.example.ethfinance.data.sms.parser.ParserEngine
+import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import com.example.ethfinance.domain.categorize.Categorizer
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -27,14 +28,16 @@ class SmsTransactionProcessor @Inject constructor(
     private val parserEngine: ParserEngine,
     private val categorizer: Categorizer,
     private val accountDao: AccountDao,
-    private val transactionDao: TransactionDao
+    private val transactionDao: TransactionDao,
+    private val budgetAlertChecker: BudgetAlertChecker
 ) {
 
     suspend fun process(
         sender: String,
         body: String,
         timestamp: Long,
-        allowRecategorizeExisting: Boolean = false
+        allowRecategorizeExisting: Boolean = false,
+        triggerBudgetCheck: Boolean = true
     ): ProcessedSmsResult? {
         val normalizedBody = body.trim().replace("\\s+".toRegex(), " ")
         val minuteTimestamp = timestamp / 60000L
@@ -43,7 +46,7 @@ class SmsTransactionProcessor @Inject constructor(
         val existing = transactionDao.getTransactionByHash(hash)
         if (existing != null) {
             if (allowRecategorizeExisting) {
-                refreshExistingIfNeeded(existing, sender, body, timestamp)
+                refreshExistingIfNeeded(existing, sender, body, timestamp, triggerBudgetCheck)
             }
             return null
         }
@@ -166,6 +169,13 @@ class SmsTransactionProcessor @Inject constructor(
         )
 
         val insertedId = transactionDao.insertTransaction(transaction)
+        if (triggerBudgetCheck) {
+            budgetAlertChecker.recheckAfterTransactionChange(
+                affectedCategoryIds = setOfNotNull(transaction.categoryId),
+                occurredAt = transaction.occurredAt,
+                isSample = transaction.isSample
+            )
+        }
         return ProcessedSmsResult(
             transactionId = insertedId,
             amountMinor = parsed.amountMinor,
@@ -182,7 +192,8 @@ class SmsTransactionProcessor @Inject constructor(
         existing: TransactionEntity,
         sender: String,
         body: String,
-        timestamp: Long
+        timestamp: Long,
+        triggerBudgetCheck: Boolean = true
     ) {
         val canUpdateCategory = !existing.isExcludedFromReports &&
             existing.categoryId == null &&
@@ -217,6 +228,7 @@ class SmsTransactionProcessor @Inject constructor(
             (effectiveReference != existing.reference)
 
         if (hasChanges) {
+            val newCategoryId = catResult?.categoryId ?: existing.categoryId
             transactionDao.updateTransaction(
                 existing.copy(
                     amountMinor = effectiveAmount,
@@ -224,13 +236,20 @@ class SmsTransactionProcessor @Inject constructor(
                     counterpartyRef = effectiveCounterpartyRef,
                     reference = effectiveReference,
                     note = effectiveNote,
-                    categoryId = catResult?.categoryId ?: existing.categoryId,
+                    categoryId = newCategoryId,
                     categorySource = catResult?.let { if (it.categoryId != null) it.source else existing.categorySource } ?: existing.categorySource,
                     confidence = catResult?.let { if (it.categoryId != null) it.confidence else existing.confidence } ?: existing.confidence,
                     needsReview = catResult?.let { if (it.categoryId != null) it.needsReview else existing.needsReview } ?: existing.needsReview,
                     updatedAt = System.currentTimeMillis()
                 )
             )
+            if (triggerBudgetCheck) {
+                budgetAlertChecker.recheckAfterTransactionChange(
+                    affectedCategoryIds = setOfNotNull(existing.categoryId, newCategoryId),
+                    occurredAt = existing.occurredAt,
+                    isSample = existing.isSample
+                )
+            }
         }
     }
 

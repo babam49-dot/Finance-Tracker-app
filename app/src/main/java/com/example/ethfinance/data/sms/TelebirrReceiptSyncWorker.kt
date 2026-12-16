@@ -16,6 +16,7 @@ import com.example.ethfinance.data.local.prefs.SettingsDataStore
 import com.example.ethfinance.data.remote.CbeReceiptClient
 import com.example.ethfinance.data.remote.ReceiptFetchResult
 import com.example.ethfinance.data.remote.TelebirrReceiptClient
+import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import com.example.ethfinance.domain.categorize.Categorizer
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -59,7 +60,8 @@ class TelebirrReceiptSyncWorker @AssistedInject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val telebirrReceiptClient: TelebirrReceiptClient,
     private val cbeReceiptClient: CbeReceiptClient,
-    private val categorizer: Categorizer
+    private val categorizer: Categorizer,
+    private val budgetAlertChecker: BudgetAlertChecker
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -137,6 +139,11 @@ class TelebirrReceiptSyncWorker @AssistedInject constructor(
                                 needsReview = newNeedsReview,
                                 updatedAt = System.currentTimeMillis()
                             )
+                        )
+                        budgetAlertChecker.recheckAfterTransactionChange(
+                            affectedCategoryIds = setOfNotNull(tx.categoryId, newCategoryId),
+                            occurredAt = tx.occurredAt,
+                            isSample = tx.isSample
                         )
                     }
                 }

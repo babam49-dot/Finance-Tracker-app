@@ -1,9 +1,7 @@
 package com.example.ethfinance
 
-import android.Manifest
-import android.content.pm.PackageManager
+import android.content.Intent
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,12 +13,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import com.example.ethfinance.core.designsystem.EthFinanceTheme
+import com.example.ethfinance.core.util.NotificationHelper
 import com.example.ethfinance.data.local.prefs.SettingsDataStore
 import com.example.ethfinance.presentation.navigation.AppNavigation
+import com.example.ethfinance.presentation.navigation.Screen
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Locale
 import javax.inject.Inject
 
@@ -30,20 +29,17 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var settingsDataStore: SettingsDataStore
 
+    private val pendingNavigationRoute = MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
-        // Request notification permission on Android 13+
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
-            }
-        }
+        handleNavigationIntent(intent)
 
         setContent {
             val language by settingsDataStore.languageFlow.collectAsState(initial = "en")
             val themeMode by settingsDataStore.themeFlow.collectAsState(initial = "SYSTEM")
+            val pendingRoute by pendingNavigationRoute.collectAsState()
             val isDark = when (themeMode) {
                 "DARK" -> true
                 "LIGHT" -> false
@@ -67,9 +63,26 @@ class MainActivity : AppCompatActivity() {
                 LocalConfiguration provides localizedConfiguration
             ) {
                 EthFinanceTheme(darkTheme = isDark) {
-                    AppNavigation()
+                    AppNavigation(
+                        pendingNavigationRoute = pendingRoute,
+                        onPendingNavigationConsumed = { pendingNavigationRoute.value = null }
+                    )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNavigationIntent(intent)
+    }
+
+    private fun handleNavigationIntent(intent: Intent?) {
+        val target = intent?.getStringExtra(NotificationHelper.EXTRA_NAVIGATE_TO)
+        if (target == NotificationHelper.DEST_REPORTS) {
+            pendingNavigationRoute.value = Screen.Reports.route
+            intent.removeExtra(NotificationHelper.EXTRA_NAVIGATE_TO)
         }
     }
 }

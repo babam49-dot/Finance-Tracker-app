@@ -68,6 +68,7 @@ interface SettingsRepository {
     val hideAmountsFlow: Flow<Boolean>
     val telebirrOnlineCommentsFlow: Flow<Boolean>
     val comparePreviousPeriodFlow: Flow<Boolean>
+    val budgetAlertsEnabledFlow: Flow<Boolean>
 
     suspend fun setMode(mode: String)
     suspend fun setTheme(theme: String)
@@ -79,6 +80,7 @@ interface SettingsRepository {
     suspend fun toggleHideAmounts()
     suspend fun setTelebirrOnlineComments(enabled: Boolean)
     suspend fun setComparePreviousPeriod(enabled: Boolean)
+    suspend fun setBudgetAlertsEnabled(enabled: Boolean)
     suspend fun switchToLiveMode()
     suspend fun switchToDemoMode()
     suspend fun deleteAllUserData()

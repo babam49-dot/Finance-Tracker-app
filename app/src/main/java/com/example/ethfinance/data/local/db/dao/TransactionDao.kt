@@ -63,6 +63,19 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE isSample = :isSample AND isExcludedFromReports = 0 AND needsReview = 1 AND categoryId IS NULL")
     suspend fun getUncategorizedPendingTransactions(isSample: Boolean): List<TransactionEntity>
 
+    @Query("""
+        SELECT * FROM transactions
+        WHERE occurredAt BETWEEN :startEpoch AND :endEpoch
+        AND type IN ('EXPENSE', 'CASH_OUT', 'FEE')
+        AND isExcludedFromReports = 0
+        AND isSample = :isSample
+    """)
+    suspend fun getExpensesInRangeOnce(
+        startEpoch: Long,
+        endEpoch: Long,
+        isSample: Boolean
+    ): List<TransactionEntity>
+
     @Query("SELECT COUNT(*) FROM transactions WHERE needsReview = 1 AND isSample = :isSample")
     fun getPendingReviewCountFlow(isSample: Boolean): Flow<Int>
 

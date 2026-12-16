@@ -25,6 +25,9 @@ class NotificationHelper @Inject constructor(
     companion object {
         const val CHANNEL_TRANSACTIONS = "channel_transactions"
         const val CHANNEL_SYNC = "channel_sync"
+        const val CHANNEL_BUDGET_ALERTS = "channel_budget_alerts"
+        const val EXTRA_NAVIGATE_TO = "extra_navigate_to"
+        const val DEST_REPORTS = "reports"
         private const val NOTIFICATION_SYNC_ID = 1001
         private const val NOTIFICATION_TEST_ID = 1002
         private const val NOTIFICATION_TX_BASE_ID = 2000
@@ -49,9 +52,19 @@ class NotificationHelper @Inject constructor(
                 description = "Notifications when bank messages are auto-synced with CBE & 127"
             }
 
+            val budgetChannel = NotificationChannel(
+                CHANNEL_BUDGET_ALERTS,
+                "Budget Alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alerts when monthly spending approaches or exceeds a budget limit"
+                enableVibration(true)
+            }
+
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(txChannel)
             manager.createNotificationChannel(syncChannel)
+            manager.createNotificationChannel(budgetChannel)
         }
     }
 
@@ -154,6 +167,44 @@ class NotificationHelper @Inject constructor(
         } catch (e: SecurityException) {
             e.printStackTrace()
             return false
+        }
+    }
+
+    fun notifyBudgetAlert(
+        notificationId: Int,
+        title: String,
+        message: String
+    ): Boolean {
+        if (!hasNotificationPermission()) return false
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            putExtra(EXTRA_NAVIGATE_TO, DEST_REPORTS)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_BUDGET_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(0xFF0B6B3A.toInt())
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        return try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            true
+        } catch (e: SecurityException) {
+            e.printStackTrace()
+            false
         }
     }
 

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.ethfinance.core.util.NotificationHelper
 import com.example.ethfinance.data.sms.SmsInboxReader
 import com.example.ethfinance.data.sms.TelebirrReceiptSyncScheduler
+import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.repository.SettingsRepository
 import com.example.ethfinance.domain.repository.TransactionRepository
@@ -29,6 +30,7 @@ data class SettingsUiState(
     val currencyDisplay: String = "ETB",
     val keepOriginalSms: Boolean = false,
     val telebirrOnlineCommentsEnabled: Boolean = true,
+    val budgetAlertsEnabled: Boolean = true,
     val learnedRules: List<LearnedRule> = emptyList(),
     val showModeDialog: Boolean = false
 )
@@ -41,6 +43,7 @@ sealed interface SettingsUiEvent {
     data class SetEthiopianCalendar(val enabled: Boolean) : SettingsUiEvent
     data class SetCurrencyDisplay(val currency: String) : SettingsUiEvent
     data class SetTelebirrOnlineComments(val enabled: Boolean) : SettingsUiEvent
+    data class SetBudgetAlertsEnabled(val enabled: Boolean) : SettingsUiEvent
     data class DeleteLearnedRule(val ruleId: Long) : SettingsUiEvent
     data object RequestToggleMode : SettingsUiEvent
     data object ConfirmSwitchMode : SettingsUiEvent
@@ -55,7 +58,8 @@ class SettingsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val smsInboxReader: SmsInboxReader,
     private val telebirrReceiptSyncScheduler: TelebirrReceiptSyncScheduler,
-    private val notificationHelper: NotificationHelper
+    private val notificationHelper: NotificationHelper,
+    private val budgetAlertChecker: BudgetAlertChecker
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -76,9 +80,10 @@ class SettingsViewModel @Inject constructor(
             val extraFlow = combine(
                 settingsRepository.useEthiopianCalendarFlow,
                 settingsRepository.currencyDisplayFlow,
-                settingsRepository.telebirrOnlineCommentsFlow
-            ) { ethCal, curr, telebirrOnline ->
-                Triple(ethCal, curr, telebirrOnline)
+                settingsRepository.telebirrOnlineCommentsFlow,
+                settingsRepository.budgetAlertsEnabledFlow
+            ) { ethCal, curr, telebirrOnline, budgetAlerts ->
+                listOf(ethCal, curr, telebirrOnline, budgetAlerts)
             }
 
             combine(baseFlow, extraFlow, transactionRepository.getLearnedRules()) { base, extra, rules ->
@@ -88,9 +93,10 @@ class SettingsViewModel @Inject constructor(
                     fontScale = base[2] as Float,
                     boldNumbers = base[3] as Boolean,
                     language = base[4] as String,
-                    useEthiopianCalendar = extra.first,
-                    currencyDisplay = extra.second,
-                    telebirrOnlineCommentsEnabled = extra.third,
+                    useEthiopianCalendar = extra[0] as Boolean,
+                    currencyDisplay = extra[1] as String,
+                    telebirrOnlineCommentsEnabled = extra[2] as Boolean,
+                    budgetAlertsEnabled = extra[3] as Boolean,
                     learnedRules = rules
                 )
             }.collect { state ->
@@ -126,6 +132,14 @@ class SettingsViewModel @Inject constructor(
                     settingsRepository.setTelebirrOnlineComments(event.enabled)
                     if (event.enabled) {
                         telebirrReceiptSyncScheduler.enqueue()
+                    }
+                }
+            }
+            is SettingsUiEvent.SetBudgetAlertsEnabled -> {
+                viewModelScope.launch {
+                    settingsRepository.setBudgetAlertsEnabled(event.enabled)
+                    if (event.enabled) {
+                        budgetAlertChecker.recheckAllCurrentMonthBudgets()
                     }
                 }
             }

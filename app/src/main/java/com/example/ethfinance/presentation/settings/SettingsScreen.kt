@@ -1,7 +1,11 @@
 package com.example.ethfinance.presentation.settings
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -42,6 +46,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -68,6 +75,62 @@ fun SettingsScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         viewModel.onEvent(SettingsUiEvent.ConfirmSwitchMode)
+    }
+
+    var hasNotifPermission by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        )
+    }
+    var showNotifRationaleDialog by remember { mutableStateOf(false) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+        if (granted) {
+            viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
+        }
+    }
+
+    if (showNotifRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = { showNotifRationaleDialog = false },
+            title = { Text("Enable Budget Notifications?") },
+            text = {
+                Text(
+                    "Allow notifications so Ethiopian Finance Tracker can alert you when your spending reaches your budget warning percent (default 80%) or exceeds a monthly limit. Each alert is sent once per month and checked locally on your device."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showNotifRationaleDialog = false
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Text("Allow Notifications")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showNotifRationaleDialog = false
+                    }
+                ) {
+                    Text("Not Now")
+                }
+            }
+        )
     }
 
     if (state.showModeDialog) {
@@ -384,6 +447,64 @@ fun SettingsScreen(
                     ) {
                         Text("Manage Budgets")
                     }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = extendedColors.divider)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Budget Alerts",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Warn at your alert % and notify if a monthly limit is exceeded",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.budgetAlertsEnabled && hasNotifPermission,
+                            onCheckedChange = { wantEnabled ->
+                                if (wantEnabled) {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                                        showNotifRationaleDialog = true
+                                    } else {
+                                        viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
+                                    }
+                                } else {
+                                    viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(false))
+                                }
+                            }
+                        )
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Notifications permission is needed for budget alerts.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extendedColors.reviewOrange,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(
+                                onClick = { showNotifRationaleDialog = true }
+                            ) {
+                                Text("Enable")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -438,7 +559,7 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = stringResource(R.string.section_about)) {
                     Text(
-                        text = "Ethiopian Finance Tracker v1.0.9",
+                        text = "Ethiopian Finance Tracker v1.0.10",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

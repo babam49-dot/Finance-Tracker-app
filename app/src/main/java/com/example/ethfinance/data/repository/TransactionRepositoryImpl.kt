@@ -11,6 +11,7 @@ import com.example.ethfinance.data.local.db.entity.CategorySource
 import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
+import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.model.Transaction
 import com.example.ethfinance.domain.repository.TransactionRepository
@@ -25,7 +26,8 @@ class TransactionRepositoryImpl @Inject constructor(
     private val transactionDao: TransactionDao,
     private val accountDao: AccountDao,
     private val categoryDao: CategoryDao,
-    private val userRuleDao: UserRuleDao
+    private val userRuleDao: UserRuleDao,
+    private val budgetAlertChecker: BudgetAlertChecker
 ) : TransactionRepository {
 
     override fun getTransactionsInRange(
@@ -79,15 +81,44 @@ class TransactionRepositoryImpl @Inject constructor(
     }
 
     override suspend fun insertTransaction(transaction: TransactionEntity): Long {
-        return transactionDao.insertTransaction(transaction)
+        val insertedId = transactionDao.insertTransaction(transaction)
+        budgetAlertChecker.recheckAfterTransactionChange(
+            affectedCategoryIds = setOfNotNull(transaction.categoryId),
+            occurredAt = transaction.occurredAt,
+            isSample = transaction.isSample
+        )
+        return insertedId
     }
 
     override suspend fun updateTransaction(transaction: TransactionEntity) {
+        val previous = transactionDao.getTransactionById(transaction.id)
         transactionDao.updateTransaction(transaction)
+        val affectedCategories = setOfNotNull(previous?.categoryId, transaction.categoryId)
+        val isThisMonthSample = transaction.isSample
+        budgetAlertChecker.recheckAfterTransactionChange(
+            affectedCategoryIds = affectedCategories,
+            occurredAt = transaction.occurredAt,
+            isSample = isThisMonthSample
+        )
+        if (previous != null && previous.occurredAt != transaction.occurredAt) {
+            budgetAlertChecker.recheckAfterTransactionChange(
+                affectedCategoryIds = affectedCategories,
+                occurredAt = previous.occurredAt,
+                isSample = previous.isSample
+            )
+        }
     }
 
     override suspend fun deleteTransaction(id: Long) {
+        val existing = transactionDao.getTransactionById(id)
         transactionDao.deleteTransaction(id)
+        if (existing != null) {
+            budgetAlertChecker.recheckAfterTransactionChange(
+                affectedCategoryIds = setOfNotNull(existing.categoryId),
+                occurredAt = existing.occurredAt,
+                isSample = existing.isSample
+            )
+        }
     }
 
     override suspend fun updateCategory(transactionId: Long, categoryId: Long, createRule: Boolean): Int {
@@ -101,10 +132,17 @@ class TransactionRepositoryImpl @Inject constructor(
         )
         transactionDao.updateTransaction(updated)
 
-        if (createRule && categoryId != 22L) {
-            return learnAndApplyRule(entity, entity.note, categoryId)
+        val appliedCount = if (createRule && categoryId != 22L) {
+            learnAndApplyRule(entity, entity.note, categoryId)
+        } else {
+            0
         }
-        return 0
+        budgetAlertChecker.recheckAfterTransactionChange(
+            affectedCategoryIds = setOfNotNull(entity.categoryId, categoryId),
+            occurredAt = if (appliedCount > 0) null else entity.occurredAt,
+            isSample = entity.isSample
+        )
+        return appliedCount
     }
 
     override suspend fun updateTransactionDetails(
@@ -128,10 +166,17 @@ class TransactionRepositoryImpl @Inject constructor(
         )
         transactionDao.updateTransaction(updated)
 
-        if (createRule && categoryId != null && categoryId != 22L) {
-            return learnAndApplyRule(entity, cleanNote, categoryId)
+        val appliedCount = if (createRule && categoryId != null && categoryId != 22L) {
+            learnAndApplyRule(entity, cleanNote, categoryId)
+        } else {
+            0
         }
-        return 0
+        budgetAlertChecker.recheckAfterTransactionChange(
+            affectedCategoryIds = setOfNotNull(entity.categoryId, categoryId),
+            occurredAt = if (appliedCount > 0) null else entity.occurredAt,
+            isSample = entity.isSample
+        )
+        return appliedCount
     }
 
     override fun getLearnedRules(): Flow<List<LearnedRule>> {

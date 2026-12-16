@@ -5,6 +5,7 @@ import android.net.Uri
 import com.example.ethfinance.core.util.NotificationHelper
 import com.example.ethfinance.data.local.db.dao.AccountDao
 import com.example.ethfinance.data.local.db.dao.TransactionDao
+import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,7 +20,8 @@ class SmsInboxReader @Inject constructor(
     private val transactionDao: TransactionDao,
     private val smsTransactionProcessor: SmsTransactionProcessor,
     private val telebirrReceiptSyncScheduler: TelebirrReceiptSyncScheduler,
-    private val notificationHelper: NotificationHelper
+    private val notificationHelper: NotificationHelper,
+    private val budgetAlertChecker: BudgetAlertChecker
 ) {
 
     suspend fun importInbox(): Int = withContext(Dispatchers.IO) {
@@ -55,7 +57,8 @@ class SmsInboxReader @Inject constructor(
                         sender = sender,
                         body = body,
                         timestamp = timestamp,
-                        allowRecategorizeExisting = true
+                        allowRecategorizeExisting = true,
+                        triggerBudgetCheck = false
                     )
                     if (result != null) {
                         importedCount++
@@ -73,6 +76,10 @@ class SmsInboxReader @Inject constructor(
 
         // Post sync notification
         notificationHelper.notifySyncCompleted(importedCount)
+
+        if (importedCount > 0) {
+            budgetAlertChecker.recheckAllCurrentMonthBudgets(isSampleOverride = false)
+        }
 
         importedCount
     }
