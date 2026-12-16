@@ -3,6 +3,7 @@ package com.example.ethfinance.presentation.reports
 import com.example.ethfinance.core.util.DateUtils
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.db.entity.TransactionType
+import com.example.ethfinance.domain.model.Budget
 import com.example.ethfinance.domain.model.Transaction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,5 +101,44 @@ class ReportsAnalyticsCalculatorTest {
         assertEquals(12, yearPoints.size)
         assertEquals("Jan", yearPoints[0].axisLabel)
         assertEquals("Dec", yearPoints[11].axisLabel)
+    }
+
+    @Test
+    fun buildBudgetProgressItems_sortsOverallFirstAndComputesThresholdsAndAllowance() {
+        val budgets = listOf(
+            Budget(id = 2L, categoryId = 2L, categoryName = "Food & Dining", categoryColorHex = "#EF4444", limitAmountMinor = 100_000L), // 1,000 ETB
+            Budget(id = 3L, categoryId = 1L, categoryName = "Transport", categoryColorHex = "#3B82F6", limitAmountMinor = 100_000L), // 1,000 ETB
+            Budget(id = 1L, categoryId = null, categoryName = "Overall Monthly Budget", categoryColorHex = null, limitAmountMinor = 500_000L) // 5,000 ETB
+        )
+        val expenses = listOf(
+            tx(1, 2L, 125_000L), // Food over by 250 ETB (125%)
+            tx(2, 1L, 80_000L),  // Transport at 80% (orange)
+            tx(3, 4L, 50_000L)   // Unbudgeted Airtime (included in Overall: total 255,000 / 500,000 = 51%)
+        )
+
+        val result = ReportsAnalyticsCalculator.buildBudgetProgressItems(
+            budgets = budgets,
+            thisMonthExpenseTxs = expenses,
+            remainingDays = 10
+        )
+
+        assertEquals(3, result.size)
+        // Overall budget is forced to index 0
+        assertTrue(result[0].isOverall)
+        assertEquals(255_000L, result[0].spentMinor)
+        assertEquals(BudgetStatusLevel.SAFE, result[0].statusLevel)
+        assertEquals(24_500L, result[0].dailyAllowanceMinor) // (500_000 - 255_000) / 10
+        assertEquals(0L, result[0].overByMinor)
+
+        // Food budget is exceeded -> red, 0 daily allowance, overBy = 250 ETB
+        val food = result.first { it.categoryId == 2L }
+        assertEquals(BudgetStatusLevel.EXCEEDED, food.statusLevel)
+        assertEquals(25_000L, food.overByMinor)
+        assertEquals(0L, food.dailyAllowanceMinor)
+
+        // Transport budget is 80% -> orange, daily allowance = 20 ETB/day
+        val transport = result.first { it.categoryId == 1L }
+        assertEquals(BudgetStatusLevel.WARNING, transport.statusLevel)
+        assertEquals(2_000L, transport.dailyAllowanceMinor)
     }
 }

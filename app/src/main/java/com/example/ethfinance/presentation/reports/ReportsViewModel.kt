@@ -7,7 +7,9 @@ import com.example.ethfinance.core.util.MoneyFormatter
 import com.example.ethfinance.data.local.db.dao.CategoryDao
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.db.entity.TransactionType
+import com.example.ethfinance.domain.model.Budget
 import com.example.ethfinance.domain.model.Transaction
+import com.example.ethfinance.domain.repository.BudgetRepository
 import com.example.ethfinance.domain.repository.SettingsRepository
 import com.example.ethfinance.domain.repository.TransactionRepository
 import com.example.ethfinance.presentation.transactions.CategoryPeriodFilter
@@ -51,6 +53,28 @@ data class TrendPoint(
     val amountMinor: Long
 )
 
+enum class BudgetStatusLevel {
+    SAFE,
+    WARNING,
+    EXCEEDED
+}
+
+data class BudgetProgressUiModel(
+    val id: Long,
+    val categoryId: Long?,
+    val categoryName: String,
+    val categoryColorHex: String?,
+    val spentMinor: Long,
+    val limitMinor: Long,
+    val percentUsed: Double,
+    val progressFraction: Float,
+    val statusLevel: BudgetStatusLevel,
+    val overByMinor: Long,
+    val remainingDays: Int,
+    val dailyAllowanceMinor: Long,
+    val isOverall: Boolean
+)
+
 data class ReportsPeriodSelection(
     val period: DateUtils.ReportPeriod = DateUtils.ReportPeriod.MONTH,
     val offset: Int = 0,
@@ -80,6 +104,8 @@ data class ReportsUiState(
     val currentTrendPoints: List<TrendPoint> = emptyList(),
     val previousTrendPoints: List<TrendPoint> = emptyList(),
     val peakTrendLabel: String? = null,
+    val budgetProgressList: List<BudgetProgressUiModel> = emptyList(),
+    val remainingDaysInMonth: Int = 1,
     val insights: List<String> = emptyList(),
     val areAmountsHidden: Boolean = false
 )
@@ -307,6 +333,58 @@ object ReportsAnalyticsCalculator {
 
         return insights
     }
+
+    fun buildBudgetProgressItems(
+        budgets: List<Budget>,
+        thisMonthExpenseTxs: List<Transaction>,
+        remainingDays: Int
+    ): List<BudgetProgressUiModel> {
+        if (budgets.isEmpty()) return emptyList()
+        val days = remainingDays.coerceAtLeast(1)
+        val sortedBudgets = budgets.sortedWith(
+            compareBy<Budget> { if (it.categoryId == null) 0 else 1 }.thenBy { it.createdAt }
+        )
+
+        val totalMonthlySpend = thisMonthExpenseTxs.sumOf { it.amountMinor }
+        val spendByCategory = thisMonthExpenseTxs
+            .groupBy { it.categoryId }
+            .mapValues { (_, list) -> list.sumOf { it.amountMinor } }
+
+        return sortedBudgets.map { budget ->
+            val spentMinor = if (budget.categoryId == null) {
+                totalMonthlySpend
+            } else {
+                spendByCategory[budget.categoryId] ?: 0L
+            }
+            val limitMinor = budget.limitAmountMinor.coerceAtLeast(1L)
+            val percentUsed = (spentMinor.toDouble() / limitMinor.toDouble()) * 100.0
+            val progressFraction = (spentMinor.toFloat() / limitMinor.toFloat()).coerceIn(0f, 1f)
+            val statusLevel = when {
+                spentMinor >= limitMinor || percentUsed >= 100.0 -> BudgetStatusLevel.EXCEEDED
+                percentUsed >= 70.0 -> BudgetStatusLevel.WARNING
+                else -> BudgetStatusLevel.SAFE
+            }
+            val overByMinor = (spentMinor - budget.limitAmountMinor).coerceAtLeast(0L)
+            val remainingMinor = (budget.limitAmountMinor - spentMinor).coerceAtLeast(0L)
+            val dailyAllowanceMinor = if (remainingMinor <= 0L) 0L else remainingMinor / days
+
+            BudgetProgressUiModel(
+                id = budget.id,
+                categoryId = budget.categoryId,
+                categoryName = budget.categoryName,
+                categoryColorHex = budget.categoryColorHex,
+                spentMinor = spentMinor,
+                limitMinor = budget.limitAmountMinor,
+                percentUsed = percentUsed,
+                progressFraction = progressFraction,
+                statusLevel = statusLevel,
+                overByMinor = overByMinor,
+                remainingDays = days,
+                dailyAllowanceMinor = dailyAllowanceMinor,
+                isOverall = budget.categoryId == null
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -314,6 +392,7 @@ object ReportsAnalyticsCalculator {
 class ReportsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val categoryDao: CategoryDao,
+    private val budgetRepository: BudgetRepository,
     private val settingsRepository: SettingsRepository,
     private val filterBridge: TransactionsFilterBridge
 ) : ViewModel() {
@@ -359,12 +438,20 @@ class ReportsViewModel @Inject constructor(
                 } else {
                     flowOf(emptyList())
                 }
+                val thisMonthRange = DateUtils.getPeriodRange(DateUtils.PeriodType.THIS_MONTH)
+                val thisMonthFlow = transactionRepository.getTransactionsInRange(
+                    thisMonthRange.startEpochMillis,
+                    thisMonthRange.endEpochMillis,
+                    isSample = isSample
+                )
 
                 combine(
                     currentFlow,
                     prevFlow,
-                    categoryDao.getAllCategoriesFlow()
-                ) { currentTxs, prevTxs, categories ->
+                    categoryDao.getAllCategoriesFlow(),
+                    budgetRepository.getBudgetsFlow(),
+                    thisMonthFlow
+                ) { currentTxs, prevTxs, categories, budgets, thisMonthTxs ->
                     val catMap = categories.associateBy { it.id }
 
                     val validCurrent = currentTxs.filter { !it.isExcludedFromReports }
@@ -374,6 +461,20 @@ class ReportsViewModel @Inject constructor(
                     val incomeTxs = validCurrent.filter {
                         it.type == TransactionType.INCOME || it.type == TransactionType.CASH_IN
                     }
+
+                    val thisMonthExpenseTxs = thisMonthTxs.filter {
+                        !it.isExcludedFromReports && (
+                            it.type == TransactionType.EXPENSE ||
+                                it.type == TransactionType.CASH_OUT ||
+                                it.type == TransactionType.FEE
+                            )
+                    }
+                    val remainingDays = DateUtils.getRemainingDaysInMonth()
+                    val budgetProgressList = ReportsAnalyticsCalculator.buildBudgetProgressItems(
+                        budgets = budgets,
+                        thisMonthExpenseTxs = thisMonthExpenseTxs,
+                        remainingDays = remainingDays
+                    )
 
                     val totalExpense = expenseTxs.sumOf { it.amountMinor }
                     val totalIncome = incomeTxs.sumOf { it.amountMinor }
@@ -465,6 +566,8 @@ class ReportsViewModel @Inject constructor(
                         currentTrendPoints = currentTrend,
                         previousTrendPoints = prevTrend,
                         peakTrendLabel = peakLabel,
+                        budgetProgressList = budgetProgressList,
+                        remainingDaysInMonth = remainingDays,
                         insights = insights,
                         areAmountsHidden = hideAmounts
                     )

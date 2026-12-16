@@ -217,6 +217,15 @@ object DateUtils {
         return "${startFmt.format(Date(startMillis))} - ${endFmt.format(Date(endMillis))}"
     }
 
+    fun getRemainingDaysInMonth(referenceMillis: Long = System.currentTimeMillis()): Int {
+        val cal = Calendar.getInstance(ADDIS_TIME_ZONE).apply {
+            timeInMillis = referenceMillis
+        }
+        val currentDay = cal.get(Calendar.DAY_OF_MONTH)
+        val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        return (maxDay - currentDay + 1).coerceAtLeast(1)
+    }
+
     private fun setStartOfDay(cal: Calendar) {
         cal.set(Calendar.HOUR_OF_DAY, 0)
         cal.set(Calendar.MINUTE, 0)

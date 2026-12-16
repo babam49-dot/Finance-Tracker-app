@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -67,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -98,7 +103,8 @@ import kotlin.math.roundToInt
 @Composable
 fun ReportsScreen(
     viewModel: ReportsViewModel,
-    onNavigateToCategoryTransactions: () -> Unit = {}
+    onNavigateToCategoryTransactions: () -> Unit = {},
+    onNavigateToManageBudgets: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val extendedColors = LocalExtendedColors.current
@@ -601,7 +607,16 @@ fun ReportsScreen(
                         }
                     }
 
-                    // 4. Smart Insights
+                    // 4. Budgets (this calendar month)
+                    item {
+                        BudgetsReportCard(
+                            budgets = state.budgetProgressList,
+                            areAmountsHidden = state.areAmountsHidden,
+                            onManageClick = onNavigateToManageBudgets
+                        )
+                    }
+
+                    // 5. Smart Insights
                     item {
                         Card(
                             shape = MaterialTheme.shapes.large,
@@ -1147,4 +1162,217 @@ private fun shareFile(context: Context, file: File, mimeType: String) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Share Report"))
+}
+
+@Composable
+private fun BudgetsReportCard(
+    budgets: List<BudgetProgressUiModel>,
+    areAmountsHidden: Boolean,
+    onManageClick: () -> Unit
+) {
+    val extendedColors = LocalExtendedColors.current
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, extendedColors.cardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Budgets",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "This calendar month",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extendedColors.textLabel
+                    )
+                }
+                TextButton(onClick = onManageClick) {
+                    Text(
+                        text = "Manage",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (budgets.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Text(
+                        text = "Set your first budget",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onManageClick,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Set Budget", color = Color.White)
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    budgets.forEachIndexed { index, budget ->
+                        BudgetProgressItem(
+                            budget = budget,
+                            areAmountsHidden = areAmountsHidden
+                        )
+                        if (index < budgets.lastIndex) {
+                            HorizontalDivider(color = extendedColors.divider)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetProgressItem(
+    budget: BudgetProgressUiModel,
+    areAmountsHidden: Boolean
+) {
+    val extendedColors = LocalExtendedColors.current
+    val targetBarColor = when (budget.statusLevel) {
+        BudgetStatusLevel.SAFE -> extendedColors.incomeGreen
+        BudgetStatusLevel.WARNING -> extendedColors.reviewOrange
+        BudgetStatusLevel.EXCEEDED -> extendedColors.expenseRed
+    }
+    val barColor by animateColorAsState(
+        targetValue = targetBarColor,
+        animationSpec = tween(durationMillis = 350),
+        label = "budget_bar_color_${budget.id}"
+    )
+    val animatedProgress by animateFloatAsState(
+        targetValue = budget.progressFraction,
+        animationSpec = tween(durationMillis = 500),
+        label = "budget_progress_${budget.id}"
+    )
+
+    val percentText = when {
+        budget.spentMinor >= budget.limitMinor -> "${budget.percentUsed.roundToInt().coerceAtLeast(100)}%"
+        budget.spentMinor > 0L -> "${budget.percentUsed.toInt().coerceIn(0, 99)}%"
+        else -> "0%"
+    }
+
+    val dotColor = remember(budget.categoryColorHex, budget.isOverall, targetBarColor) {
+        if (budget.isOverall) {
+            targetBarColor
+        } else {
+            budget.categoryColorHex?.let { parseColorSafe(it) } ?: targetBarColor
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = budget.categoryName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (budget.isOverall) FontWeight.Bold else FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Text(
+                text = percentText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = barColor
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val spentStr = MoneyFormatter.formatAmountOnly(budget.spentMinor, masked = areAmountsHidden)
+            val limitStr = MoneyFormatter.formatSantim(budget.limitMinor, masked = areAmountsHidden)
+            Text(
+                text = if (areAmountsHidden) "$spentStr / $limitStr" else "$spentStr / $limitStr",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (budget.overByMinor > 0L) {
+                Text(
+                    text = "Over by ${MoneyFormatter.formatSantim(budget.overByMinor, masked = areAmountsHidden)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = extendedColors.expenseRed
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(9.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(extendedColors.divider)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedProgress)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(barColor)
+            )
+        }
+
+        val dailyAllowanceText = MoneyFormatter.formatSantim(budget.dailyAllowanceMinor, masked = areAmountsHidden)
+        val dayWord = if (budget.remainingDays == 1) "day" else "days"
+        Text(
+            text = "You can spend about $dailyAllowanceText/day for the remaining ${budget.remainingDays} $dayWord",
+            style = MaterialTheme.typography.labelSmall,
+            color = extendedColors.textLabel
+        )
+    }
 }

@@ -216,6 +216,9 @@ fun AppNavigation(
                             }
                             launchSingleTop = true
                         }
+                    },
+                    onNavigateToManageBudgets = {
+                        navController.navigate(Screen.ManageBudgets.route)
                     }
                 )
             }
