@@ -39,3 +39,15 @@ data class SyncStateEntity(
     val lastProcessedSmsId: Long? = null,
     val mode: String = "DEMO" // DEMO | LIVE
 )
+
+@Entity(tableName = "savings_goals")
+data class GoalEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val name: String,
+    val targetAmountMinor: Long,
+    val savedAmountMinor: Long = 0L,
+    val deadlineMillis: Long,
+    val createdAt: Long = System.currentTimeMillis(),
+    val isCompleted: Boolean = false
+)

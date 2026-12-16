@@ -7,9 +7,12 @@ import com.example.ethfinance.core.util.MoneyFormatter
 import com.example.ethfinance.data.local.db.dao.CategoryDao
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.db.entity.TransactionType
+import com.example.ethfinance.domain.goal.GoalAlertEvaluator
 import com.example.ethfinance.domain.model.Budget
+import com.example.ethfinance.domain.model.Goal
 import com.example.ethfinance.domain.model.Transaction
 import com.example.ethfinance.domain.repository.BudgetRepository
+import com.example.ethfinance.domain.repository.GoalRepository
 import com.example.ethfinance.domain.repository.SettingsRepository
 import com.example.ethfinance.domain.repository.TransactionRepository
 import com.example.ethfinance.presentation.transactions.CategoryPeriodFilter
@@ -75,6 +78,19 @@ data class BudgetProgressUiModel(
     val isOverall: Boolean
 )
 
+data class GoalProgressReportUiModel(
+    val id: Long,
+    val name: String,
+    val savedAmountMinor: Long,
+    val targetAmountMinor: Long,
+    val percentUsed: Double,
+    val progressFraction: Float,
+    val daysLeft: Int,
+    val isOverdue: Boolean,
+    val monthlyNeededMinor: Long,
+    val isCompleted: Boolean
+)
+
 data class ReportsPeriodSelection(
     val period: DateUtils.ReportPeriod = DateUtils.ReportPeriod.MONTH,
     val offset: Int = 0,
@@ -105,6 +121,7 @@ data class ReportsUiState(
     val previousTrendPoints: List<TrendPoint> = emptyList(),
     val peakTrendLabel: String? = null,
     val budgetProgressList: List<BudgetProgressUiModel> = emptyList(),
+    val goalProgressList: List<GoalProgressReportUiModel> = emptyList(),
     val remainingDaysInMonth: Int = 1,
     val insights: List<String> = emptyList(),
     val areAmountsHidden: Boolean = false
@@ -393,6 +410,7 @@ class ReportsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val categoryDao: CategoryDao,
     private val budgetRepository: BudgetRepository,
+    private val goalRepository: GoalRepository,
     private val settingsRepository: SettingsRepository,
     private val filterBridge: TransactionsFilterBridge
 ) : ViewModel() {
@@ -444,14 +462,20 @@ class ReportsViewModel @Inject constructor(
                     thisMonthRange.endEpochMillis,
                     isSample = isSample
                 )
+                val planningFlow = combine(
+                    budgetRepository.getBudgetsFlow(),
+                    goalRepository.getGoalsFlow()
+                ) { budgets, goals ->
+                    budgets to goals
+                }
 
                 combine(
                     currentFlow,
                     prevFlow,
                     categoryDao.getAllCategoriesFlow(),
-                    budgetRepository.getBudgetsFlow(),
+                    planningFlow,
                     thisMonthFlow
-                ) { currentTxs, prevTxs, categories, budgets, thisMonthTxs ->
+                ) { currentTxs, prevTxs, categories, (budgets, goals), thisMonthTxs ->
                     val catMap = categories.associateBy { it.id }
 
                     val validCurrent = currentTxs.filter { !it.isExcludedFromReports }
@@ -475,6 +499,21 @@ class ReportsViewModel @Inject constructor(
                         thisMonthExpenseTxs = thisMonthExpenseTxs,
                         remainingDays = remainingDays
                     )
+                    val goalProgressList = goals.map { goal ->
+                        val metrics = GoalAlertEvaluator.calculateProgress(goal)
+                        GoalProgressReportUiModel(
+                            id = goal.id,
+                            name = goal.name,
+                            savedAmountMinor = goal.savedAmountMinor,
+                            targetAmountMinor = goal.targetAmountMinor,
+                            percentUsed = metrics.percentUsed,
+                            progressFraction = metrics.progressFraction,
+                            daysLeft = metrics.daysLeft,
+                            isOverdue = metrics.isOverdue,
+                            monthlyNeededMinor = metrics.monthlyNeededMinor,
+                            isCompleted = goal.isCompleted
+                        )
+                    }
 
                     val totalExpense = expenseTxs.sumOf { it.amountMinor }
                     val totalIncome = incomeTxs.sumOf { it.amountMinor }
@@ -567,6 +606,7 @@ class ReportsViewModel @Inject constructor(
                         previousTrendPoints = prevTrend,
                         peakTrendLabel = peakLabel,
                         budgetProgressList = budgetProgressList,
+                        goalProgressList = goalProgressList,
                         remainingDaysInMonth = remainingDays,
                         insights = insights,
                         areAmountsHidden = hideAmounts

@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.example.ethfinance.data.local.db.entity.BudgetEntity
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
+import com.example.ethfinance.data.local.db.entity.GoalEntity
 import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.SyncStateEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
@@ -107,4 +108,29 @@ interface SyncStateDao {
 
     @Query("UPDATE sync_state SET mode = :mode WHERE id = 1")
     suspend fun setMode(mode: String)
+}
+
+@Dao
+interface GoalDao {
+
+    @Query("SELECT * FROM savings_goals ORDER BY isCompleted ASC, deadlineMillis ASC, createdAt DESC")
+    fun getAllGoalsFlow(): Flow<List<GoalEntity>>
+
+    @Query("SELECT * FROM savings_goals ORDER BY isCompleted ASC, deadlineMillis ASC, createdAt DESC")
+    suspend fun getAllGoals(): List<GoalEntity>
+
+    @Query("SELECT * FROM savings_goals WHERE id = :id LIMIT 1")
+    suspend fun getGoalById(id: Long): GoalEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGoal(goal: GoalEntity): Long
+
+    @Update
+    suspend fun updateGoal(goal: GoalEntity)
+
+    @Query("DELETE FROM savings_goals WHERE id = :id")
+    suspend fun deleteGoal(id: Long)
+
+    @Query("DELETE FROM savings_goals")
+    suspend fun deleteAll()
 }

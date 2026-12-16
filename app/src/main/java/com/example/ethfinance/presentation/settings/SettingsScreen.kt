@@ -559,7 +559,7 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = stringResource(R.string.section_about)) {
                     Text(
-                        text = "Ethiopian Finance Tracker v1.0.10",
+                        text = "Ethiopian Finance Tracker v1.0.11",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

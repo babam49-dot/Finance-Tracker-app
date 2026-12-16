@@ -54,6 +54,10 @@ import com.example.ethfinance.presentation.addCash.AddCashScreen
 import com.example.ethfinance.presentation.addCash.AddCashViewModel
 import com.example.ethfinance.presentation.budgets.ManageBudgetsScreen
 import com.example.ethfinance.presentation.budgets.ManageBudgetsViewModel
+import com.example.ethfinance.presentation.goals.GoalEditorScreen
+import com.example.ethfinance.presentation.goals.GoalEditorViewModel
+import com.example.ethfinance.presentation.goals.ManageGoalsScreen
+import com.example.ethfinance.presentation.goals.ManageGoalsViewModel
 import com.example.ethfinance.presentation.home.HomeScreen
 import com.example.ethfinance.presentation.home.HomeViewModel
 import com.example.ethfinance.presentation.reports.ReportsScreen
@@ -75,12 +79,19 @@ fun AppNavigation(
 ) {
     LaunchedEffect(pendingNavigationRoute) {
         if (pendingNavigationRoute != null) {
-            navController.navigate(pendingNavigationRoute) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
+            val isBottomTab = bottomNavScreens.any { it.route == pendingNavigationRoute }
+            if (isBottomTab) {
+                navController.navigate(pendingNavigationRoute) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
                 }
-                launchSingleTop = true
-                restoreState = true
+            } else {
+                navController.navigate(pendingNavigationRoute) {
+                    launchSingleTop = true
+                }
             }
             onPendingNavigationConsumed()
         }
@@ -235,6 +246,12 @@ fun AppNavigation(
                     },
                     onNavigateToManageBudgets = {
                         navController.navigate(Screen.ManageBudgets.route)
+                    },
+                    onNavigateToManageGoals = {
+                        navController.navigate(Screen.ManageGoals.route)
+                    },
+                    onNavigateToCreateGoal = {
+                        navController.navigate(Screen.GoalEditor.createRoute())
                     }
                 )
             }
@@ -282,6 +299,68 @@ fun AppNavigation(
             ) {
                 val viewModel: ManageBudgetsViewModel = hiltViewModel()
                 ManageBudgetsScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = Screen.ManageGoals.route,
+                enterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(280)
+                    ) + fadeIn(animationSpec = tween(240))
+                },
+                exitTransition = {
+                    fadeOut(animationSpec = tween(180))
+                },
+                popEnterTransition = {
+                    fadeIn(animationSpec = tween(220))
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(260)
+                    ) + fadeOut(animationSpec = tween(200))
+                }
+            ) {
+                val viewModel: ManageGoalsViewModel = hiltViewModel()
+                ManageGoalsScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() },
+                    onNavigateToCreateGoal = {
+                        navController.navigate(Screen.GoalEditor.createRoute())
+                    },
+                    onNavigateToEditGoal = { goalId ->
+                        navController.navigate(Screen.GoalEditor.createRoute(goalId))
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.GoalEditor.route,
+                arguments = listOf(
+                    navArgument("goalId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }
+                ),
+                enterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(280)
+                    ) + fadeIn(animationSpec = tween(240))
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(260)
+                    ) + fadeOut(animationSpec = tween(200))
+                }
+            ) {
+                val viewModel: GoalEditorViewModel = hiltViewModel()
+                GoalEditorScreen(
                     viewModel = viewModel,
                     onNavigateBack = { navController.popBackStack() }
                 )

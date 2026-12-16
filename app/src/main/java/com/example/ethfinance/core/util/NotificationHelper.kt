@@ -26,8 +26,10 @@ class NotificationHelper @Inject constructor(
         const val CHANNEL_TRANSACTIONS = "channel_transactions"
         const val CHANNEL_SYNC = "channel_sync"
         const val CHANNEL_BUDGET_ALERTS = "channel_budget_alerts"
+        const val CHANNEL_GOAL_ALERTS = "channel_goal_alerts"
         const val EXTRA_NAVIGATE_TO = "extra_navigate_to"
         const val DEST_REPORTS = "reports"
+        const val DEST_GOALS = "manage_goals"
         private const val NOTIFICATION_SYNC_ID = 1001
         private const val NOTIFICATION_TEST_ID = 1002
         private const val NOTIFICATION_TX_BASE_ID = 2000
@@ -61,10 +63,20 @@ class NotificationHelper @Inject constructor(
                 enableVibration(true)
             }
 
+            val goalChannel = NotificationChannel(
+                CHANNEL_GOAL_ALERTS,
+                "Savings Goal Alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Milestones and deadline reminders for your savings goals"
+                enableVibration(true)
+            }
+
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(txChannel)
             manager.createNotificationChannel(syncChannel)
             manager.createNotificationChannel(budgetChannel)
+            manager.createNotificationChannel(goalChannel)
         }
     }
 
@@ -189,6 +201,44 @@ class NotificationHelper @Inject constructor(
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_BUDGET_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(0xFF0B6B3A.toInt())
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        return try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            true
+        } catch (e: SecurityException) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    fun notifyGoalAlert(
+        notificationId: Int,
+        title: String,
+        message: String
+    ): Boolean {
+        if (!hasNotificationPermission()) return false
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            putExtra(EXTRA_NAVIGATE_TO, DEST_GOALS)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_GOAL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setColor(0xFF0B6B3A.toInt())
             .setContentTitle(title)

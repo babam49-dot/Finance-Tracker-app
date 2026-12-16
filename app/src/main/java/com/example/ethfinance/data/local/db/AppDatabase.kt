@@ -9,12 +9,14 @@ import com.example.ethfinance.data.local.db.converters.Converters
 import com.example.ethfinance.data.local.db.dao.AccountDao
 import com.example.ethfinance.data.local.db.dao.BudgetDao
 import com.example.ethfinance.data.local.db.dao.CategoryDao
+import com.example.ethfinance.data.local.db.dao.GoalDao
 import com.example.ethfinance.data.local.db.dao.SyncStateDao
 import com.example.ethfinance.data.local.db.dao.TransactionDao
 import com.example.ethfinance.data.local.db.dao.UserRuleDao
 import com.example.ethfinance.data.local.db.entity.AccountEntity
 import com.example.ethfinance.data.local.db.entity.BudgetEntity
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
+import com.example.ethfinance.data.local.db.entity.GoalEntity
 import com.example.ethfinance.data.local.db.entity.SyncStateEntity
 import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
@@ -26,9 +28,10 @@ import com.example.ethfinance.data.local.db.entity.UserRuleEntity
         CategoryEntity::class,
         UserRuleEntity::class,
         BudgetEntity::class,
-        SyncStateEntity::class
+        SyncStateEntity::class,
+        GoalEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -39,6 +42,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun userRuleDao(): UserRuleDao
     abstract fun budgetDao(): BudgetDao
     abstract fun syncStateDao(): SyncStateDao
+    abstract fun goalDao(): GoalDao
 
     companion object {
         const val DATABASE_NAME = "eth_finance.db"
@@ -47,6 +51,24 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE budgets ADD COLUMN alertThresholdPercent INTEGER NOT NULL DEFAULT 80"
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `savings_goals` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `targetAmountMinor` INTEGER NOT NULL,
+                        `savedAmountMinor` INTEGER NOT NULL,
+                        `deadlineMillis` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `isCompleted` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
                 )
             }
         }

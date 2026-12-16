@@ -10,6 +10,7 @@ import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
 import com.example.ethfinance.domain.model.Account
 import com.example.ethfinance.domain.model.Budget
+import com.example.ethfinance.domain.model.Goal
 import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.model.OverviewSummary
 import com.example.ethfinance.domain.model.Transaction
@@ -92,4 +93,19 @@ interface BudgetRepository {
     suspend fun createBudget(categoryId: Long?, limitAmountMinor: Long, alertThresholdPercent: Int): Long
     suspend fun updateBudget(id: Long, categoryId: Long?, limitAmountMinor: Long, alertThresholdPercent: Int)
     suspend fun deleteBudget(id: Long)
+}
+
+data class GoalDepositResult(
+    val updatedGoal: Goal,
+    val justCompleted: Boolean
+)
+
+interface GoalRepository {
+    fun getGoalsFlow(): Flow<List<Goal>>
+    suspend fun getGoalById(id: Long): Goal?
+    suspend fun createGoal(name: String, targetAmountMinor: Long, deadlineMillis: Long): Long
+    suspend fun updateGoal(id: Long, name: String, targetAmountMinor: Long, deadlineMillis: Long)
+    suspend fun depositToGoal(id: Long, amountMinor: Long): GoalDepositResult
+    suspend fun withdrawFromGoal(id: Long, amountMinor: Long): Goal
+    suspend fun deleteGoal(id: Long)
 }

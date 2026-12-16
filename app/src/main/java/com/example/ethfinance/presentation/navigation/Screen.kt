@@ -22,6 +22,12 @@ sealed class Screen(val route: String, val titleResKey: String, val icon: ImageV
     data object AddCash : Screen("add_cash", "add_cash_title", Icons.Outlined.ReceiptLong)
 
     data object ManageBudgets : Screen("manage_budgets", "manage_budgets_title", Icons.Outlined.Settings)
+
+    data object ManageGoals : Screen("manage_goals", "manage_goals_title", Icons.Outlined.Assessment)
+
+    data object GoalEditor : Screen("goal_editor?goalId={goalId}", "goal_editor_title", Icons.Outlined.Assessment) {
+        fun createRoute(goalId: Long = -1L) = "goal_editor?goalId=$goalId"
+    }
 }
 
 val bottomNavScreens = listOf(

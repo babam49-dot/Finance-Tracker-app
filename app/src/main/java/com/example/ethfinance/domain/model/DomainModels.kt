@@ -82,3 +82,13 @@ data class Budget(
     val alertThresholdPercent: Int = 80,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+data class Goal(
+    val id: Long = 0,
+    val name: String,
+    val targetAmountMinor: Long,
+    val savedAmountMinor: Long = 0L,
+    val deadlineMillis: Long,
+    val createdAt: Long = System.currentTimeMillis(),
+    val isCompleted: Boolean = false
+)

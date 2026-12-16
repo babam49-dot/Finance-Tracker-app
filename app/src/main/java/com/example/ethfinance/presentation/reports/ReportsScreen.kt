@@ -36,11 +36,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -104,7 +107,9 @@ import kotlin.math.roundToInt
 fun ReportsScreen(
     viewModel: ReportsViewModel,
     onNavigateToCategoryTransactions: () -> Unit = {},
-    onNavigateToManageBudgets: () -> Unit = {}
+    onNavigateToManageBudgets: () -> Unit = {},
+    onNavigateToManageGoals: () -> Unit = {},
+    onNavigateToCreateGoal: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val extendedColors = LocalExtendedColors.current
@@ -616,7 +621,17 @@ fun ReportsScreen(
                         )
                     }
 
-                    // 5. Smart Insights
+                    // 5. Savings Goals (under Budgets)
+                    item {
+                        GoalsReportCard(
+                            goals = state.goalProgressList,
+                            areAmountsHidden = state.areAmountsHidden,
+                            onManageClick = onNavigateToManageGoals,
+                            onCreateGoalClick = onNavigateToCreateGoal
+                        )
+                    }
+
+                    // 6. Smart Insights
                     item {
                         Card(
                             shape = MaterialTheme.shapes.large,
@@ -1374,5 +1389,212 @@ private fun BudgetProgressItem(
             style = MaterialTheme.typography.labelSmall,
             color = extendedColors.textLabel
         )
+    }
+}
+
+@Composable
+private fun GoalsReportCard(
+    goals: List<GoalProgressReportUiModel>,
+    areAmountsHidden: Boolean,
+    onManageClick: () -> Unit,
+    onCreateGoalClick: () -> Unit
+) {
+    val extendedColors = LocalExtendedColors.current
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, extendedColors.cardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Goals",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = onManageClick) {
+                    Text(
+                        text = "Manage",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (goals.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Savings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Text(
+                        text = "Create your first goal",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onCreateGoalClick,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Create Goal", color = Color.White)
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    goals.forEachIndexed { index, goal ->
+                        GoalReportProgressItem(
+                            goal = goal,
+                            areAmountsHidden = areAmountsHidden,
+                            onClick = onManageClick
+                        )
+                        if (index < goals.lastIndex) {
+                            HorizontalDivider(color = extendedColors.divider)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalReportProgressItem(
+    goal: GoalProgressReportUiModel,
+    areAmountsHidden: Boolean,
+    onClick: () -> Unit
+) {
+    val extendedColors = LocalExtendedColors.current
+    val animatedProgress by animateFloatAsState(
+        targetValue = goal.progressFraction,
+        animationSpec = tween(durationMillis = 500),
+        label = "report_goal_progress_${goal.id}"
+    )
+
+    val percentText = if (goal.isCompleted) {
+        "100%"
+    } else {
+        "${goal.percentUsed.roundToInt().coerceIn(0, 99)}%"
+    }
+
+    val daysLabel = when {
+        goal.isCompleted -> "Completed!"
+        goal.isOverdue -> "Overdue"
+        goal.daysLeft == 0 -> "Due today"
+        else -> "${goal.daysLeft} day${if (goal.daysLeft == 1) "" else "s"} left"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = goal.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (goal.isCompleted) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = "Completed",
+                        tint = extendedColors.incomeGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Text(
+                text = "$percentText • $daysLabel",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (goal.isCompleted) extendedColors.incomeGreen else MaterialTheme.colorScheme.primary
+            )
+        }
+
+        val savedStr = MoneyFormatter.formatAmountOnly(goal.savedAmountMinor, masked = areAmountsHidden)
+        val targetStr = MoneyFormatter.formatSantim(goal.targetAmountMinor, masked = areAmountsHidden)
+        Text(
+            text = "$savedStr / $targetStr",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(9.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(extendedColors.divider)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedProgress)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+
+        if (goal.isCompleted) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Celebration,
+                    contentDescription = null,
+                    tint = extendedColors.incomeGreen,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "Goal reached! Congratulations on hitting your target.",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = extendedColors.incomeGreen
+                )
+            }
+        } else {
+            val monthlyStr = MoneyFormatter.formatSantim(goal.monthlyNeededMinor, masked = areAmountsHidden)
+            Text(
+                text = "Save $monthlyStr/month to reach this goal",
+                style = MaterialTheme.typography.labelSmall,
+                color = extendedColors.textLabel
+            )
+        }
     }
 }

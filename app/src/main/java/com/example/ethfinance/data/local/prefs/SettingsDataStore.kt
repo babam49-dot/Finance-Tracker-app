@@ -36,6 +36,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_COMPARE_PREVIOUS_PERIOD = booleanPreferencesKey("compare_previous_period")
         val KEY_BUDGET_ALERTS_ENABLED = booleanPreferencesKey("budget_alerts_enabled")
         val KEY_SENT_BUDGET_ALERTS = stringSetPreferencesKey("sent_budget_alerts")
+        val KEY_SENT_GOAL_ALERTS = stringSetPreferencesKey("sent_goal_alerts")
         val KEY_NOTIFICATION_RATIONALE_SHOWN = booleanPreferencesKey("notification_rationale_shown")
     }
 
@@ -53,6 +54,7 @@ class SettingsDataStore(private val context: Context) {
     val comparePreviousPeriodFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_COMPARE_PREVIOUS_PERIOD] ?: false }
     val budgetAlertsEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_BUDGET_ALERTS_ENABLED] ?: true }
     val sentBudgetAlertsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_SENT_BUDGET_ALERTS] ?: emptySet() }
+    val sentGoalAlertsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_SENT_GOAL_ALERTS] ?: emptySet() }
     val notificationRationaleShownFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIFICATION_RATIONALE_SHOWN] ?: false }
 
     suspend fun setMode(mode: String) {
@@ -109,6 +111,7 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit {
             it.remove(KEY_CHECKED_RECEIPTS)
             it.remove(KEY_SENT_BUDGET_ALERTS)
+            it.remove(KEY_SENT_GOAL_ALERTS)
         }
     }
 
@@ -141,5 +144,20 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setNotificationRationaleShown(shown: Boolean) {
         context.dataStore.edit { it[KEY_NOTIFICATION_RATIONALE_SHOWN] = shown }
+    }
+
+    suspend fun recordSentGoalAlerts(newKeys: Set<String>) {
+        if (newKeys.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_SENT_GOAL_ALERTS] ?: emptySet()
+            prefs[KEY_SENT_GOAL_ALERTS] = current + newKeys
+        }
+    }
+
+    suspend fun clearGoalAlertsForGoal(goalId: Long) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_SENT_GOAL_ALERTS] ?: return@edit
+            prefs[KEY_SENT_GOAL_ALERTS] = current.filterNot { it.startsWith("$goalId:") }.toSet()
+        }
     }
 }

@@ -6,6 +6,7 @@ import com.example.ethfinance.data.local.db.dao.BudgetDao
 import com.example.ethfinance.data.local.db.dao.CategoryDao
 import com.example.ethfinance.data.local.db.dao.CategorySpending
 import com.example.ethfinance.data.local.db.dao.CashFlowSummary
+import com.example.ethfinance.data.local.db.dao.GoalDao
 import com.example.ethfinance.data.local.db.dao.MerchantSpend
 import com.example.ethfinance.data.local.db.dao.TransactionDao
 import com.example.ethfinance.data.local.db.dao.UserRuleDao
@@ -13,12 +14,18 @@ import com.example.ethfinance.data.local.db.entity.AccountEntity
 import com.example.ethfinance.data.local.db.entity.AccountType
 import com.example.ethfinance.data.local.db.entity.BudgetEntity
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
+import com.example.ethfinance.data.local.db.entity.GoalEntity
 import com.example.ethfinance.data.local.prefs.SettingsDataStore
+import com.example.ethfinance.core.util.MoneyFormatter
+import com.example.ethfinance.domain.goal.GoalAlertChecker
 import com.example.ethfinance.domain.model.Account
 import com.example.ethfinance.domain.model.Budget
+import com.example.ethfinance.domain.model.Goal
 import com.example.ethfinance.domain.model.Transaction
 import com.example.ethfinance.domain.repository.AccountRepository
 import com.example.ethfinance.domain.repository.BudgetRepository
+import com.example.ethfinance.domain.repository.GoalDepositResult
+import com.example.ethfinance.domain.repository.GoalRepository
 import com.example.ethfinance.domain.repository.ReportRepository
 import com.example.ethfinance.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
@@ -163,7 +170,8 @@ class SettingsRepositoryImpl @Inject constructor(
     private val accountDao: AccountDao,
     private val transactionDao: TransactionDao,
     private val userRuleDao: UserRuleDao,
-    private val budgetDao: BudgetDao
+    private val budgetDao: BudgetDao,
+    private val goalDao: GoalDao
 ) : SettingsRepository {
 
     override val modeFlow = settingsDataStore.modeFlow
@@ -207,6 +215,7 @@ class SettingsRepositoryImpl @Inject constructor(
         transactionDao.deleteAll()
         userRuleDao.deleteAll()
         budgetDao.deleteAll()
+        goalDao.deleteAll()
         settingsDataStore.clearCheckedReceipts()
         settingsDataStore.setMode("DEMO")
     }
@@ -304,4 +313,109 @@ class BudgetRepositoryImpl @Inject constructor(
             throw IllegalStateException("A monthly budget for $label already exists.")
         }
     }
+}
+
+@Singleton
+class GoalRepositoryImpl @Inject constructor(
+    private val goalDao: GoalDao,
+    private val settingsDataStore: SettingsDataStore,
+    private val goalAlertChecker: GoalAlertChecker
+) : GoalRepository {
+
+    override fun getGoalsFlow(): Flow<List<Goal>> {
+        return goalDao.getAllGoalsFlow().map { entities -> entities.map { it.toDomain() } }
+    }
+
+    override suspend fun getGoalById(id: Long): Goal? {
+        return goalDao.getGoalById(id)?.toDomain()
+    }
+
+    override suspend fun createGoal(name: String, targetAmountMinor: Long, deadlineMillis: Long): Long {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Goal name cannot be empty." }
+        require(targetAmountMinor > 0L) { "Target amount must be greater than 0." }
+        require(deadlineMillis > 0L) { "Please pick a valid deadline date." }
+
+        val id = goalDao.insertGoal(
+            GoalEntity(
+                name = cleanName,
+                targetAmountMinor = targetAmountMinor,
+                savedAmountMinor = 0L,
+                deadlineMillis = deadlineMillis,
+                isCompleted = false
+            )
+        )
+        goalDao.getGoalById(id)?.toDomain()?.let { goalAlertChecker.checkGoal(it) }
+        return id
+    }
+
+    override suspend fun updateGoal(id: Long, name: String, targetAmountMinor: Long, deadlineMillis: Long) {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Goal name cannot be empty." }
+        require(targetAmountMinor > 0L) { "Target amount must be greater than 0." }
+        require(deadlineMillis > 0L) { "Please pick a valid deadline date." }
+
+        val existing = goalDao.getGoalById(id)
+            ?: throw IllegalArgumentException("Savings goal not found.")
+        val updatedEntity = existing.copy(
+            name = cleanName,
+            targetAmountMinor = targetAmountMinor,
+            deadlineMillis = deadlineMillis,
+            isCompleted = existing.savedAmountMinor >= targetAmountMinor
+        )
+        goalDao.updateGoal(updatedEntity)
+        goalAlertChecker.checkGoal(updatedEntity.toDomain())
+    }
+
+    override suspend fun depositToGoal(id: Long, amountMinor: Long): GoalDepositResult {
+        require(amountMinor > 0L) { "Deposit amount must be greater than 0." }
+        val existing = goalDao.getGoalById(id)
+            ?: throw IllegalArgumentException("Savings goal not found.")
+        val newSaved = (existing.savedAmountMinor + amountMinor).coerceAtLeast(0L)
+        val completed = newSaved >= existing.targetAmountMinor
+        val updatedEntity = existing.copy(
+            savedAmountMinor = newSaved,
+            isCompleted = completed
+        )
+        goalDao.updateGoal(updatedEntity)
+        val domainGoal = updatedEntity.toDomain()
+        goalAlertChecker.checkGoal(domainGoal)
+        return GoalDepositResult(
+            updatedGoal = domainGoal,
+            justCompleted = !existing.isCompleted && completed
+        )
+    }
+
+    override suspend fun withdrawFromGoal(id: Long, amountMinor: Long): Goal {
+        require(amountMinor > 0L) { "Withdrawal amount must be greater than 0." }
+        val existing = goalDao.getGoalById(id)
+            ?: throw IllegalArgumentException("Savings goal not found.")
+        if (amountMinor > existing.savedAmountMinor) {
+            throw IllegalArgumentException(
+                "Cannot withdraw more than current savings (${MoneyFormatter.formatSantim(existing.savedAmountMinor)})."
+            )
+        }
+        val newSaved = (existing.savedAmountMinor - amountMinor).coerceAtLeast(0L)
+        val updatedEntity = existing.copy(
+            savedAmountMinor = newSaved,
+            isCompleted = newSaved >= existing.targetAmountMinor
+        )
+        goalDao.updateGoal(updatedEntity)
+        return updatedEntity.toDomain()
+    }
+
+    override suspend fun deleteGoal(id: Long) {
+        goalDao.deleteGoal(id)
+        settingsDataStore.clearGoalAlertsForGoal(id)
+    }
+
+    private fun GoalEntity.toDomain() = Goal(
+        id = id,
+        name = name,
+        targetAmountMinor = targetAmountMinor,
+        savedAmountMinor = savedAmountMinor,
+        deadlineMillis = deadlineMillis,
+        createdAt = createdAt,
+        isCompleted = isCompleted
+    )
 }
