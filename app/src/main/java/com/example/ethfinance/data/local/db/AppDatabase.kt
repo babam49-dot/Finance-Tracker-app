@@ -3,6 +3,8 @@ package com.example.ethfinance.data.local.db
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.ethfinance.data.local.db.converters.Converters
 import com.example.ethfinance.data.local.db.dao.AccountDao
 import com.example.ethfinance.data.local.db.dao.BudgetDao
@@ -26,7 +28,7 @@ import com.example.ethfinance.data.local.db.entity.UserRuleEntity
         BudgetEntity::class,
         SyncStateEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -40,5 +42,13 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "eth_finance.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE budgets ADD COLUMN alertThresholdPercent INTEGER NOT NULL DEFAULT 80"
+                )
+            }
+        }
     }
 }

@@ -1,5 +1,9 @@
 package com.example.ethfinance.presentation.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,6 +51,8 @@ import com.example.ethfinance.R
 import com.example.ethfinance.core.designsystem.LocalExtendedColors
 import com.example.ethfinance.presentation.addCash.AddCashScreen
 import com.example.ethfinance.presentation.addCash.AddCashViewModel
+import com.example.ethfinance.presentation.budgets.ManageBudgetsScreen
+import com.example.ethfinance.presentation.budgets.ManageBudgetsViewModel
 import com.example.ethfinance.presentation.home.HomeScreen
 import com.example.ethfinance.presentation.home.HomeViewModel
 import com.example.ethfinance.presentation.reports.ReportsScreen
@@ -171,7 +177,11 @@ fun AppNavigation(
         NavHost(
             navController = navController,
             startDestination = Screen.Home.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding),
+            enterTransition = { fadeIn(animationSpec = tween(220)) },
+            exitTransition = { fadeOut(animationSpec = tween(180)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(220)) },
+            popExitTransition = { fadeOut(animationSpec = tween(180)) }
         ) {
             composable(Screen.Home.route) {
                 HomeScreen(
@@ -222,12 +232,57 @@ fun AppNavigation(
 
             composable(Screen.Settings.route) {
                 val viewModel: SettingsViewModel = hiltViewModel()
-                SettingsScreen(viewModel = viewModel)
+                SettingsScreen(
+                    viewModel = viewModel,
+                    onNavigateToManageBudgets = {
+                        navController.navigate(Screen.ManageBudgets.route)
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.ManageBudgets.route,
+                enterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(280)
+                    ) + fadeIn(animationSpec = tween(240))
+                },
+                exitTransition = {
+                    fadeOut(animationSpec = tween(180))
+                },
+                popEnterTransition = {
+                    fadeIn(animationSpec = tween(220))
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(260)
+                    ) + fadeOut(animationSpec = tween(200))
+                }
+            ) {
+                val viewModel: ManageBudgetsViewModel = hiltViewModel()
+                ManageBudgetsScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() }
+                )
             }
 
             composable(
                 route = Screen.TransactionDetail.route,
-                arguments = listOf(navArgument("transactionId") { type = NavType.LongType })
+                arguments = listOf(navArgument("transactionId") { type = NavType.LongType }),
+                enterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(260)
+                    ) + fadeIn(animationSpec = tween(220))
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(240)
+                    ) + fadeOut(animationSpec = tween(180))
+                }
             ) {
                 val viewModel: TransactionDetailViewModel = hiltViewModel()
                 TransactionDetailScreen(
@@ -236,7 +291,21 @@ fun AppNavigation(
                 )
             }
 
-            composable(Screen.AddCash.route) {
+            composable(
+                route = Screen.AddCash.route,
+                enterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Up,
+                        animationSpec = tween(260)
+                    ) + fadeIn(animationSpec = tween(220))
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Down,
+                        animationSpec = tween(240)
+                    ) + fadeOut(animationSpec = tween(180))
+                }
+            ) {
                 val viewModel: AddCashViewModel = hiltViewModel()
                 AddCashScreen(
                     viewModel = viewModel,

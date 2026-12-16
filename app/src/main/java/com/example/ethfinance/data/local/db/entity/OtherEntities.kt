@@ -27,6 +27,7 @@ data class BudgetEntity(
     val categoryId: Long?,
     val periodType: String = "MONTH",
     val limitMinor: Long,
+    val alertThresholdPercent: Int = 80,
     val createdAt: Long = System.currentTimeMillis()
 )
 

@@ -9,6 +9,7 @@ import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
 import com.example.ethfinance.domain.model.Account
+import com.example.ethfinance.domain.model.Budget
 import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.model.OverviewSummary
 import com.example.ethfinance.domain.model.Transaction
@@ -81,4 +82,12 @@ interface SettingsRepository {
     suspend fun switchToLiveMode()
     suspend fun switchToDemoMode()
     suspend fun deleteAllUserData()
+}
+
+interface BudgetRepository {
+    fun getBudgetsFlow(): Flow<List<Budget>>
+    fun getExpenseCategoriesFlow(): Flow<List<CategoryEntity>>
+    suspend fun createBudget(categoryId: Long?, limitAmountMinor: Long, alertThresholdPercent: Int): Long
+    suspend fun updateBudget(id: Long, categoryId: Long?, limitAmountMinor: Long, alertThresholdPercent: Int)
+    suspend fun deleteBudget(id: Long)
 }

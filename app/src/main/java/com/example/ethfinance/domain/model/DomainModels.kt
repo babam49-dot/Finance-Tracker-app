@@ -71,3 +71,14 @@ data class LearnedRule(
     val categoryName: String,
     val timesApplied: Int
 )
+
+data class Budget(
+    val id: Long = 0,
+    val categoryId: Long?,
+    val categoryName: String,
+    val categoryColorHex: String?,
+    val limitAmountMinor: Long,
+    val period: String = "MONTH",
+    val alertThresholdPercent: Int = 80,
+    val createdAt: Long = System.currentTimeMillis()
+)

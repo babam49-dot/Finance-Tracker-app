@@ -20,6 +20,8 @@ sealed class Screen(val route: String, val titleResKey: String, val icon: ImageV
     }
 
     data object AddCash : Screen("add_cash", "add_cash_title", Icons.Outlined.ReceiptLong)
+
+    data object ManageBudgets : Screen("manage_budgets", "manage_budgets_title", Icons.Outlined.Settings)
 }
 
 val bottomNavScreens = listOf(

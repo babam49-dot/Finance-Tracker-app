@@ -13,10 +13,12 @@ import com.example.ethfinance.data.local.db.dao.TransactionDao
 import com.example.ethfinance.data.local.db.dao.UserRuleDao
 import com.example.ethfinance.data.local.prefs.SettingsDataStore
 import com.example.ethfinance.data.repository.AccountRepositoryImpl
+import com.example.ethfinance.data.repository.BudgetRepositoryImpl
 import com.example.ethfinance.data.repository.ReportRepositoryImpl
 import com.example.ethfinance.data.repository.SettingsRepositoryImpl
 import com.example.ethfinance.data.repository.TransactionRepositoryImpl
 import com.example.ethfinance.domain.repository.AccountRepository
+import com.example.ethfinance.domain.repository.BudgetRepository
 import com.example.ethfinance.domain.repository.ReportRepository
 import com.example.ethfinance.domain.repository.SettingsRepository
 import com.example.ethfinance.domain.repository.TransactionRepository
@@ -39,7 +41,7 @@ object DatabaseModule {
             context,
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
-        ).fallbackToDestructiveMigration().build()
+        ).addMigrations(AppDatabase.MIGRATION_1_2).build()
     }
 
     @Provides
@@ -92,4 +94,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBudgetRepository(impl: BudgetRepositoryImpl): BudgetRepository
 }

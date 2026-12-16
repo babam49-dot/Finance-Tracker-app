@@ -57,7 +57,8 @@ import com.example.ethfinance.core.designsystem.LocalExtendedColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    viewModel: SettingsViewModel
+    viewModel: SettingsViewModel,
+    onNavigateToManageBudgets: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val extendedColors = LocalExtendedColors.current
@@ -367,7 +368,26 @@ fun SettingsScreen(
                 }
             }
 
-            // 7. Learned Category Rules
+            // 7. Monthly Budgets
+            item {
+                SettingsCard(title = "Monthly Budgets") {
+                    Text(
+                        text = "Set overall or per-category monthly spending limits in ETB.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = onNavigateToManageBudgets,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Manage Budgets")
+                    }
+                }
+            }
+
+            // 8. Learned Category Rules
             item {
                 SettingsCard(title = "Learned Category Rules (${state.learnedRules.size})") {
                     if (state.learnedRules.isEmpty()) {
@@ -414,11 +434,11 @@ fun SettingsScreen(
                 }
             }
 
-            // 8. About
+            // 9. About
             item {
                 SettingsCard(title = stringResource(R.string.section_about)) {
                     Text(
-                        text = "Ethiopian Finance Tracker v1.0.7",
+                        text = "Ethiopian Finance Tracker v1.0.8",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

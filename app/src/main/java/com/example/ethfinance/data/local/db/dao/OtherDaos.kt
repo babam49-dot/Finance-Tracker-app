@@ -65,11 +65,32 @@ interface UserRuleDao {
 @Dao
 interface BudgetDao {
 
-    @Query("SELECT * FROM budgets")
+    @Query("SELECT * FROM budgets ORDER BY CASE WHEN categoryId IS NULL THEN 0 ELSE 1 END, createdAt ASC")
     fun getAllBudgetsFlow(): Flow<List<BudgetEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT * FROM budgets ORDER BY CASE WHEN categoryId IS NULL THEN 0 ELSE 1 END, createdAt ASC")
+    suspend fun getAllBudgets(): List<BudgetEntity>
+
+    @Query("SELECT * FROM budgets WHERE id = :id LIMIT 1")
+    suspend fun getBudgetById(id: Long): BudgetEntity?
+
+    @Query("SELECT * FROM budgets WHERE categoryId IS NULL LIMIT 1")
+    suspend fun getOverallBudget(): BudgetEntity?
+
+    @Query("SELECT * FROM budgets WHERE categoryId = :categoryId LIMIT 1")
+    suspend fun getBudgetByCategoryId(categoryId: Long): BudgetEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertBudget(budget: BudgetEntity): Long
+
+    @Update
+    suspend fun updateBudget(budget: BudgetEntity)
+
+    @Query("DELETE FROM budgets WHERE id = :id")
+    suspend fun deleteBudget(id: Long)
+
+    @Query("DELETE FROM budgets")
+    suspend fun deleteAll()
 }
 
 @Dao

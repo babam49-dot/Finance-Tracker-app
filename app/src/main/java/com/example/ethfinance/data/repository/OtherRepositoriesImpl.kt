@@ -2,6 +2,7 @@ package com.example.ethfinance.data.repository
 
 import com.example.ethfinance.data.local.db.dao.AccountDao
 import com.example.ethfinance.data.local.db.dao.AccountSpending
+import com.example.ethfinance.data.local.db.dao.BudgetDao
 import com.example.ethfinance.data.local.db.dao.CategoryDao
 import com.example.ethfinance.data.local.db.dao.CategorySpending
 import com.example.ethfinance.data.local.db.dao.CashFlowSummary
@@ -10,10 +11,14 @@ import com.example.ethfinance.data.local.db.dao.TransactionDao
 import com.example.ethfinance.data.local.db.dao.UserRuleDao
 import com.example.ethfinance.data.local.db.entity.AccountEntity
 import com.example.ethfinance.data.local.db.entity.AccountType
+import com.example.ethfinance.data.local.db.entity.BudgetEntity
+import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.prefs.SettingsDataStore
 import com.example.ethfinance.domain.model.Account
+import com.example.ethfinance.domain.model.Budget
 import com.example.ethfinance.domain.model.Transaction
 import com.example.ethfinance.domain.repository.AccountRepository
+import com.example.ethfinance.domain.repository.BudgetRepository
 import com.example.ethfinance.domain.repository.ReportRepository
 import com.example.ethfinance.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
@@ -157,7 +162,8 @@ class SettingsRepositoryImpl @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val accountDao: AccountDao,
     private val transactionDao: TransactionDao,
-    private val userRuleDao: UserRuleDao
+    private val userRuleDao: UserRuleDao,
+    private val budgetDao: BudgetDao
 ) : SettingsRepository {
 
     override val modeFlow = settingsDataStore.modeFlow
@@ -198,7 +204,102 @@ class SettingsRepositoryImpl @Inject constructor(
         accountDao.deleteAll()
         transactionDao.deleteAll()
         userRuleDao.deleteAll()
+        budgetDao.deleteAll()
         settingsDataStore.clearCheckedReceipts()
         settingsDataStore.setMode("DEMO")
+    }
+}
+
+@Singleton
+class BudgetRepositoryImpl @Inject constructor(
+    private val budgetDao: BudgetDao,
+    private val categoryDao: CategoryDao
+) : BudgetRepository {
+
+    override fun getBudgetsFlow(): Flow<List<Budget>> {
+        return combine(
+            budgetDao.getAllBudgetsFlow(),
+            categoryDao.getAllCategoriesFlow()
+        ) { budgets, categories ->
+            val categoryMap = categories.associateBy { it.id }
+            budgets.map { entity ->
+                val category = entity.categoryId?.let { categoryMap[it] }
+                Budget(
+                    id = entity.id,
+                    categoryId = entity.categoryId,
+                    categoryName = category?.nameResKey ?: "Overall Monthly Budget",
+                    categoryColorHex = category?.colorHex,
+                    limitAmountMinor = entity.limitMinor,
+                    period = entity.periodType,
+                    alertThresholdPercent = entity.alertThresholdPercent,
+                    createdAt = entity.createdAt
+                )
+            }
+        }
+    }
+
+    override fun getExpenseCategoriesFlow(): Flow<List<CategoryEntity>> {
+        return categoryDao.getAllCategoriesFlow().map { categories ->
+            categories.filter {
+                !it.isIncomeCategory && it.key != "internal_transfer" && it.key != "uncategorized"
+            }
+        }
+    }
+
+    override suspend fun createBudget(
+        categoryId: Long?,
+        limitAmountMinor: Long,
+        alertThresholdPercent: Int
+    ): Long {
+        validateBudgetInput(limitAmountMinor, alertThresholdPercent)
+        ensureNoDuplicateCategory(categoryId = categoryId, excludeBudgetId = null)
+        return budgetDao.insertBudget(
+            BudgetEntity(
+                categoryId = categoryId,
+                periodType = "MONTH",
+                limitMinor = limitAmountMinor,
+                alertThresholdPercent = alertThresholdPercent
+            )
+        )
+    }
+
+    override suspend fun updateBudget(
+        id: Long,
+        categoryId: Long?,
+        limitAmountMinor: Long,
+        alertThresholdPercent: Int
+    ) {
+        validateBudgetInput(limitAmountMinor, alertThresholdPercent)
+        val existing = budgetDao.getBudgetById(id)
+            ?: throw IllegalArgumentException("Budget not found.")
+        ensureNoDuplicateCategory(categoryId = categoryId, excludeBudgetId = id)
+        budgetDao.updateBudget(
+            existing.copy(
+                categoryId = categoryId,
+                limitMinor = limitAmountMinor,
+                alertThresholdPercent = alertThresholdPercent
+            )
+        )
+    }
+
+    override suspend fun deleteBudget(id: Long) {
+        budgetDao.deleteBudget(id)
+    }
+
+    private fun validateBudgetInput(limitAmountMinor: Long, alertThresholdPercent: Int) {
+        require(limitAmountMinor > 0L) { "Monthly limit must be greater than 0." }
+        require(alertThresholdPercent in 1..100) { "Alert threshold must be between 1% and 100%." }
+    }
+
+    private suspend fun ensureNoDuplicateCategory(categoryId: Long?, excludeBudgetId: Long?) {
+        val conflict = if (categoryId == null) {
+            budgetDao.getOverallBudget()
+        } else {
+            budgetDao.getBudgetByCategoryId(categoryId)
+        }
+        if (conflict != null && conflict.id != excludeBudgetId) {
+            val label = if (categoryId == null) "Overall" else "that category"
+            throw IllegalStateException("A monthly budget for $label already exists.")
+        }
     }
 }
