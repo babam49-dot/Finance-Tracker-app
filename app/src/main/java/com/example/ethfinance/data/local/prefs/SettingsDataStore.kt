@@ -38,6 +38,12 @@ class SettingsDataStore(private val context: Context) {
         val KEY_SENT_BUDGET_ALERTS = stringSetPreferencesKey("sent_budget_alerts")
         val KEY_SENT_GOAL_ALERTS = stringSetPreferencesKey("sent_goal_alerts")
         val KEY_NOTIFICATION_RATIONALE_SHOWN = booleanPreferencesKey("notification_rationale_shown")
+        val KEY_LARGE_TX_ALERT_ENABLED = booleanPreferencesKey("large_tx_alert_enabled")
+        val KEY_LARGE_TX_THRESHOLD_MINOR = androidx.datastore.preferences.core.longPreferencesKey("large_tx_threshold_minor")
+        val KEY_WEEKLY_SUMMARY_ENABLED = booleanPreferencesKey("weekly_summary_enabled")
+        val KEY_UNUSUAL_SPENDING_ENABLED = booleanPreferencesKey("unusual_spending_enabled")
+        val KEY_SENT_UNUSUAL_ALERTS = stringSetPreferencesKey("sent_unusual_alerts")
+        val KEY_SENT_WEEKLY_SUMMARY_WEEK = stringPreferencesKey("sent_weekly_summary_week")
     }
 
     val modeFlow: Flow<String> = context.dataStore.data.map { it[KEY_MODE] ?: "DEMO" }
@@ -56,6 +62,12 @@ class SettingsDataStore(private val context: Context) {
     val sentBudgetAlertsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_SENT_BUDGET_ALERTS] ?: emptySet() }
     val sentGoalAlertsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_SENT_GOAL_ALERTS] ?: emptySet() }
     val notificationRationaleShownFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIFICATION_RATIONALE_SHOWN] ?: false }
+    val largeTxAlertEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_LARGE_TX_ALERT_ENABLED] ?: false }
+    val largeTxThresholdMinorFlow: Flow<Long> = context.dataStore.data.map { it[KEY_LARGE_TX_THRESHOLD_MINOR] ?: 200_000L }
+    val weeklySummaryEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_WEEKLY_SUMMARY_ENABLED] ?: false }
+    val unusualSpendingEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_UNUSUAL_SPENDING_ENABLED] ?: false }
+    val sentUnusualAlertsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_SENT_UNUSUAL_ALERTS] ?: emptySet() }
+    val sentWeeklySummaryWeekFlow: Flow<String?> = context.dataStore.data.map { it[KEY_SENT_WEEKLY_SUMMARY_WEEK] }
 
     suspend fun setMode(mode: String) {
         context.dataStore.edit { it[KEY_MODE] = mode }
@@ -112,6 +124,8 @@ class SettingsDataStore(private val context: Context) {
             it.remove(KEY_CHECKED_RECEIPTS)
             it.remove(KEY_SENT_BUDGET_ALERTS)
             it.remove(KEY_SENT_GOAL_ALERTS)
+            it.remove(KEY_SENT_UNUSUAL_ALERTS)
+            it.remove(KEY_SENT_WEEKLY_SUMMARY_WEEK)
         }
     }
 
@@ -159,5 +173,44 @@ class SettingsDataStore(private val context: Context) {
             val current = prefs[KEY_SENT_GOAL_ALERTS] ?: return@edit
             prefs[KEY_SENT_GOAL_ALERTS] = current.filterNot { it.startsWith("$goalId:") }.toSet()
         }
+    }
+
+    suspend fun setLargeTxAlertEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_LARGE_TX_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setLargeTxThresholdMinor(thresholdMinor: Long) {
+        context.dataStore.edit { it[KEY_LARGE_TX_THRESHOLD_MINOR] = thresholdMinor.coerceAtLeast(100L) }
+    }
+
+    suspend fun setWeeklySummaryEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_WEEKLY_SUMMARY_ENABLED] = enabled }
+    }
+
+    suspend fun setUnusualSpendingEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_UNUSUAL_SPENDING_ENABLED] = enabled }
+    }
+
+    suspend fun recordSentUnusualAlerts(monthKey: String, newKeys: Set<String>) {
+        if (newKeys.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_SENT_UNUSUAL_ALERTS] ?: emptySet()
+            val currentMonthOnly = current.filter { it.startsWith("$monthKey:") }.toSet()
+            prefs[KEY_SENT_UNUSUAL_ALERTS] = currentMonthOnly + newKeys
+        }
+    }
+
+    suspend fun pruneSentUnusualAlertsIfNewMonth(monthKey: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_SENT_UNUSUAL_ALERTS] ?: return@edit
+            val filtered = current.filter { it.startsWith("$monthKey:") }.toSet()
+            if (filtered.size != current.size) {
+                prefs[KEY_SENT_UNUSUAL_ALERTS] = filtered
+            }
+        }
+    }
+
+    suspend fun markWeeklySummarySent(weekKey: String) {
+        context.dataStore.edit { it[KEY_SENT_WEEKLY_SUMMARY_WEEK] = weekKey }
     }
 }

@@ -185,6 +185,10 @@ class SettingsRepositoryImpl @Inject constructor(
     override val telebirrOnlineCommentsFlow = settingsDataStore.telebirrOnlineCommentsFlow
     override val comparePreviousPeriodFlow = settingsDataStore.comparePreviousPeriodFlow
     override val budgetAlertsEnabledFlow = settingsDataStore.budgetAlertsEnabledFlow
+    override val largeTxAlertEnabledFlow = settingsDataStore.largeTxAlertEnabledFlow
+    override val largeTxThresholdMinorFlow = settingsDataStore.largeTxThresholdMinorFlow
+    override val weeklySummaryEnabledFlow = settingsDataStore.weeklySummaryEnabledFlow
+    override val unusualSpendingEnabledFlow = settingsDataStore.unusualSpendingEnabledFlow
 
     override suspend fun setMode(mode: String) = settingsDataStore.setMode(mode)
     override suspend fun setTheme(theme: String) = settingsDataStore.setTheme(theme)
@@ -197,6 +201,10 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setTelebirrOnlineComments(enabled: Boolean) = settingsDataStore.setTelebirrOnlineComments(enabled)
     override suspend fun setComparePreviousPeriod(enabled: Boolean) = settingsDataStore.setComparePreviousPeriod(enabled)
     override suspend fun setBudgetAlertsEnabled(enabled: Boolean) = settingsDataStore.setBudgetAlertsEnabled(enabled)
+    override suspend fun setLargeTxAlertEnabled(enabled: Boolean) = settingsDataStore.setLargeTxAlertEnabled(enabled)
+    override suspend fun setLargeTxThresholdMinor(thresholdMinor: Long) = settingsDataStore.setLargeTxThresholdMinor(thresholdMinor)
+    override suspend fun setWeeklySummaryEnabled(enabled: Boolean) = settingsDataStore.setWeeklySummaryEnabled(enabled)
+    override suspend fun setUnusualSpendingEnabled(enabled: Boolean) = settingsDataStore.setUnusualSpendingEnabled(enabled)
 
     override suspend fun switchToLiveMode() {
         // Clear demo sample data only; real data is never cleared

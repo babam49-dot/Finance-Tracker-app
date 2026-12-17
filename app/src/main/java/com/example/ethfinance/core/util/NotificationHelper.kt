@@ -27,9 +27,11 @@ class NotificationHelper @Inject constructor(
         const val CHANNEL_SYNC = "channel_sync"
         const val CHANNEL_BUDGET_ALERTS = "channel_budget_alerts"
         const val CHANNEL_GOAL_ALERTS = "channel_goal_alerts"
+        const val CHANNEL_EXTRA_ALERTS = "channel_extra_alerts"
         const val EXTRA_NAVIGATE_TO = "extra_navigate_to"
         const val DEST_REPORTS = "reports"
         const val DEST_GOALS = "manage_goals"
+        const val DEST_TRANSACTIONS = "transactions"
         private const val NOTIFICATION_SYNC_ID = 1001
         private const val NOTIFICATION_TEST_ID = 1002
         private const val NOTIFICATION_TX_BASE_ID = 2000
@@ -72,11 +74,21 @@ class NotificationHelper @Inject constructor(
                 enableVibration(true)
             }
 
+            val extraChannel = NotificationChannel(
+                CHANNEL_EXTRA_ALERTS,
+                "Spending Alerts & Weekly Summary",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Large transaction alerts, unusual spending warnings, and weekly summaries"
+                enableVibration(true)
+            }
+
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(txChannel)
             manager.createNotificationChannel(syncChannel)
             manager.createNotificationChannel(budgetChannel)
             manager.createNotificationChannel(goalChannel)
+            manager.createNotificationChannel(extraChannel)
         }
     }
 
@@ -186,49 +198,50 @@ class NotificationHelper @Inject constructor(
         notificationId: Int,
         title: String,
         message: String
-    ): Boolean {
-        if (!hasNotificationPermission()) return false
-
-        val intent = Intent(context, MainActivity::class.java).apply {
-            putExtra(EXTRA_NAVIGATE_TO, DEST_REPORTS)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            notificationId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_BUDGET_ALERTS)
-            .setSmallIcon(R.drawable.ic_stat_notify)
-            .setColor(0xFF0B6B3A.toInt())
-            .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
-
-        return try {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
-            true
-        } catch (e: SecurityException) {
-            e.printStackTrace()
-            false
-        }
-    }
+    ): Boolean = postTargetedAlert(
+        channelId = CHANNEL_BUDGET_ALERTS,
+        notificationId = notificationId,
+        title = title,
+        message = message,
+        navigateTo = DEST_REPORTS
+    )
 
     fun notifyGoalAlert(
         notificationId: Int,
         title: String,
         message: String
+    ): Boolean = postTargetedAlert(
+        channelId = CHANNEL_GOAL_ALERTS,
+        notificationId = notificationId,
+        title = title,
+        message = message,
+        navigateTo = DEST_GOALS
+    )
+
+    fun notifyExtraAlert(
+        notificationId: Int,
+        title: String,
+        message: String,
+        navigateTo: String = DEST_REPORTS
+    ): Boolean = postTargetedAlert(
+        channelId = CHANNEL_EXTRA_ALERTS,
+        notificationId = notificationId,
+        title = title,
+        message = message,
+        navigateTo = navigateTo
+    )
+
+    private fun postTargetedAlert(
+        channelId: String,
+        notificationId: Int,
+        title: String,
+        message: String,
+        navigateTo: String
     ): Boolean {
         if (!hasNotificationPermission()) return false
 
         val intent = Intent(context, MainActivity::class.java).apply {
-            putExtra(EXTRA_NAVIGATE_TO, DEST_GOALS)
+            putExtra(EXTRA_NAVIGATE_TO, navigateTo)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -238,7 +251,7 @@ class NotificationHelper @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_GOAL_ALERTS)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setColor(0xFF0B6B3A.toInt())
             .setContentTitle(title)

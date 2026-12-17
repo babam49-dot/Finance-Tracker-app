@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.AlertDialog
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -55,11 +57,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.ethfinance.R
 import com.example.ethfinance.core.designsystem.LocalExtendedColors
+import com.example.ethfinance.core.util.MoneyFormatter
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,23 +92,40 @@ fun SettingsScreen(
         )
     }
     var showNotifRationaleDialog by remember { mutableStateOf(false) }
+    var pendingNotifEnableAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showThresholdDialog by remember { mutableStateOf(false) }
+    var thresholdInput by remember { mutableStateOf("") }
+    var thresholdError by remember { mutableStateOf<String?>(null) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotifPermission = granted
         if (granted) {
-            viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
+            pendingNotifEnableAction?.invoke() ?: viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
+        }
+        pendingNotifEnableAction = null
+    }
+
+    fun requestOrRunNotificationToggle(onAllowed: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+            pendingNotifEnableAction = onAllowed
+            showNotifRationaleDialog = true
+        } else {
+            onAllowed()
         }
     }
 
     if (showNotifRationaleDialog) {
         AlertDialog(
-            onDismissRequest = { showNotifRationaleDialog = false },
-            title = { Text("Enable Budget Notifications?") },
+            onDismissRequest = {
+                showNotifRationaleDialog = false
+                pendingNotifEnableAction = null
+            },
+            title = { Text("Enable Alert Notifications?") },
             text = {
                 Text(
-                    "Allow notifications so Ethiopian Finance Tracker can alert you when your spending reaches your budget warning percent (default 80%) or exceeds a monthly limit. Each alert is sent once per month and checked locally on your device."
+                    "Allow notifications so Ethiopian Finance Tracker can alert you about budget limits, large expenses, weekly spending summaries, and unusual category spending. Everything runs locally on your phone."
                 )
             },
             confirmButton = {
@@ -113,7 +135,8 @@ fun SettingsScreen(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
+                            pendingNotifEnableAction?.invoke() ?: viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
+                            pendingNotifEnableAction = null
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
@@ -125,9 +148,65 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showNotifRationaleDialog = false
+                        pendingNotifEnableAction = null
                     }
                 ) {
                     Text("Not Now")
+                }
+            }
+        )
+    }
+
+    if (showThresholdDialog) {
+        AlertDialog(
+            onDismissRequest = { showThresholdDialog = false },
+            title = { Text("Large Transaction Threshold") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Notify when a single expense is at or above this ETB amount:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = thresholdInput,
+                        onValueChange = {
+                            thresholdInput = it
+                            thresholdError = null
+                        },
+                        label = { Text("Threshold (ETB)") },
+                        placeholder = { Text("2000") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (thresholdError != null) {
+                        Text(
+                            text = thresholdError ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extendedColors.expenseRed
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = MoneyFormatter.parseToSantim(thresholdInput)
+                        if (parsed == null || parsed <= 0L) {
+                            thresholdError = "Enter a valid amount greater than 0 ETB."
+                        } else {
+                            viewModel.onEvent(SettingsUiEvent.SetLargeTxThresholdMinor(parsed))
+                            showThresholdDialog = false
+                        }
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showThresholdDialog = false }) {
+                    Text("Cancel")
                 }
             }
         )
@@ -472,9 +551,7 @@ fun SettingsScreen(
                             checked = state.budgetAlertsEnabled && hasNotifPermission,
                             onCheckedChange = { wantEnabled ->
                                 if (wantEnabled) {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
-                                        showNotifRationaleDialog = true
-                                    } else {
+                                    requestOrRunNotificationToggle {
                                         viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
                                     }
                                 } else {
@@ -499,7 +576,12 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             TextButton(
-                                onClick = { showNotifRationaleDialog = true }
+                                onClick = {
+                                    pendingNotifEnableAction = {
+                                        viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
+                                    }
+                                    showNotifRationaleDialog = true
+                                }
                             ) {
                                 Text("Enable")
                             }
@@ -508,7 +590,129 @@ fun SettingsScreen(
                 }
             }
 
-            // 8. Learned Category Rules
+            // 8. Notifications (Optional Extra Alerts)
+            item {
+                SettingsCard(title = "Notifications") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Large Transaction Alert",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Notify when a single expense is at or above ${MoneyFormatter.formatSantim(state.largeTxThresholdMinor)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.largeTxAlertEnabled && hasNotifPermission,
+                            onCheckedChange = { wantEnabled ->
+                                if (wantEnabled) {
+                                    requestOrRunNotificationToggle {
+                                        viewModel.onEvent(SettingsUiEvent.SetLargeTxAlertEnabled(true))
+                                    }
+                                } else {
+                                    viewModel.onEvent(SettingsUiEvent.SetLargeTxAlertEnabled(false))
+                                }
+                            }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                val major = state.largeTxThresholdMinor
+                                thresholdInput = if (major % 100L == 0L) {
+                                    (major / 100L).toString()
+                                } else {
+                                    String.format(Locale.US, "%.2f", major / 100.0)
+                                }
+                                thresholdError = null
+                                showThresholdDialog = true
+                            }
+                        ) {
+                            Text("Set Threshold (${MoneyFormatter.formatSantim(state.largeTxThresholdMinor)})")
+                        }
+                    }
+
+                    HorizontalDivider(color = extendedColors.divider)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Weekly Summary",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Every Sunday evening with total spent and % change vs last week",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.weeklySummaryEnabled && hasNotifPermission,
+                            onCheckedChange = { wantEnabled ->
+                                if (wantEnabled) {
+                                    requestOrRunNotificationToggle {
+                                        viewModel.onEvent(SettingsUiEvent.SetWeeklySummaryEnabled(true))
+                                    }
+                                } else {
+                                    viewModel.onEvent(SettingsUiEvent.SetWeeklySummaryEnabled(false))
+                                }
+                            }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = extendedColors.divider)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Unusual Spending",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Alert once/month if a category exceeds 1.5x its 3-month average",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.unusualSpendingEnabled && hasNotifPermission,
+                            onCheckedChange = { wantEnabled ->
+                                if (wantEnabled) {
+                                    requestOrRunNotificationToggle {
+                                        viewModel.onEvent(SettingsUiEvent.SetUnusualSpendingEnabled(true))
+                                    }
+                                } else {
+                                    viewModel.onEvent(SettingsUiEvent.SetUnusualSpendingEnabled(false))
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 9. Learned Category Rules
             item {
                 SettingsCard(title = "Learned Category Rules (${state.learnedRules.size})") {
                     if (state.learnedRules.isEmpty()) {
@@ -555,11 +759,11 @@ fun SettingsScreen(
                 }
             }
 
-            // 9. About
+            // 10. About
             item {
                 SettingsCard(title = stringResource(R.string.section_about)) {
                     Text(
-                        text = "Ethiopian Finance Tracker v1.0.11",
+                        text = "Ethiopian Finance Tracker v1.0.12",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

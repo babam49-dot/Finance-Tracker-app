@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.ethfinance.core.util.NotificationHelper
 import com.example.ethfinance.data.sms.SmsInboxReader
 import com.example.ethfinance.data.sms.TelebirrReceiptSyncScheduler
+import com.example.ethfinance.domain.alerts.ExtraAlertChecker
+import com.example.ethfinance.domain.alerts.WeeklySummaryScheduler
 import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.repository.SettingsRepository
@@ -31,6 +33,10 @@ data class SettingsUiState(
     val keepOriginalSms: Boolean = false,
     val telebirrOnlineCommentsEnabled: Boolean = true,
     val budgetAlertsEnabled: Boolean = true,
+    val largeTxAlertEnabled: Boolean = false,
+    val largeTxThresholdMinor: Long = 200_000L,
+    val weeklySummaryEnabled: Boolean = false,
+    val unusualSpendingEnabled: Boolean = false,
     val learnedRules: List<LearnedRule> = emptyList(),
     val showModeDialog: Boolean = false
 )
@@ -44,6 +50,10 @@ sealed interface SettingsUiEvent {
     data class SetCurrencyDisplay(val currency: String) : SettingsUiEvent
     data class SetTelebirrOnlineComments(val enabled: Boolean) : SettingsUiEvent
     data class SetBudgetAlertsEnabled(val enabled: Boolean) : SettingsUiEvent
+    data class SetLargeTxAlertEnabled(val enabled: Boolean) : SettingsUiEvent
+    data class SetLargeTxThresholdMinor(val thresholdMinor: Long) : SettingsUiEvent
+    data class SetWeeklySummaryEnabled(val enabled: Boolean) : SettingsUiEvent
+    data class SetUnusualSpendingEnabled(val enabled: Boolean) : SettingsUiEvent
     data class DeleteLearnedRule(val ruleId: Long) : SettingsUiEvent
     data object RequestToggleMode : SettingsUiEvent
     data object ConfirmSwitchMode : SettingsUiEvent
@@ -59,11 +69,24 @@ class SettingsViewModel @Inject constructor(
     private val smsInboxReader: SmsInboxReader,
     private val telebirrReceiptSyncScheduler: TelebirrReceiptSyncScheduler,
     private val notificationHelper: NotificationHelper,
-    private val budgetAlertChecker: BudgetAlertChecker
+    private val budgetAlertChecker: BudgetAlertChecker,
+    private val extraAlertChecker: ExtraAlertChecker,
+    private val weeklySummaryScheduler: WeeklySummaryScheduler
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+    private data class ExtraFlags(
+        val ethCal: Boolean,
+        val curr: String,
+        val telebirrOnline: Boolean,
+        val budgetAlerts: Boolean,
+        val largeTxEnabled: Boolean,
+        val largeTxThresholdMinor: Long,
+        val weeklySummaryEnabled: Boolean,
+        val unusualSpendingEnabled: Boolean
+    )
 
     init {
         viewModelScope.launch {
@@ -77,13 +100,35 @@ class SettingsViewModel @Inject constructor(
                 listOf(mode, theme, fontScale, bold, lang)
             }
 
-            val extraFlow = combine(
+            val notifPart1 = combine(
                 settingsRepository.useEthiopianCalendarFlow,
                 settingsRepository.currencyDisplayFlow,
                 settingsRepository.telebirrOnlineCommentsFlow,
                 settingsRepository.budgetAlertsEnabledFlow
             ) { ethCal, curr, telebirrOnline, budgetAlerts ->
                 listOf(ethCal, curr, telebirrOnline, budgetAlerts)
+            }
+
+            val notifPart2 = combine(
+                settingsRepository.largeTxAlertEnabledFlow,
+                settingsRepository.largeTxThresholdMinorFlow,
+                settingsRepository.weeklySummaryEnabledFlow,
+                settingsRepository.unusualSpendingEnabledFlow
+            ) { largeTx, threshold, weekly, unusual ->
+                listOf(largeTx, threshold, weekly, unusual)
+            }
+
+            val extraFlow = combine(notifPart1, notifPart2) { p1, p2 ->
+                ExtraFlags(
+                    ethCal = p1[0] as Boolean,
+                    curr = p1[1] as String,
+                    telebirrOnline = p1[2] as Boolean,
+                    budgetAlerts = p1[3] as Boolean,
+                    largeTxEnabled = p2[0] as Boolean,
+                    largeTxThresholdMinor = p2[1] as Long,
+                    weeklySummaryEnabled = p2[2] as Boolean,
+                    unusualSpendingEnabled = p2[3] as Boolean
+                )
             }
 
             combine(baseFlow, extraFlow, transactionRepository.getLearnedRules()) { base, extra, rules ->
@@ -93,10 +138,14 @@ class SettingsViewModel @Inject constructor(
                     fontScale = base[2] as Float,
                     boldNumbers = base[3] as Boolean,
                     language = base[4] as String,
-                    useEthiopianCalendar = extra[0] as Boolean,
-                    currencyDisplay = extra[1] as String,
-                    telebirrOnlineCommentsEnabled = extra[2] as Boolean,
-                    budgetAlertsEnabled = extra[3] as Boolean,
+                    useEthiopianCalendar = extra.ethCal,
+                    currencyDisplay = extra.curr,
+                    telebirrOnlineCommentsEnabled = extra.telebirrOnline,
+                    budgetAlertsEnabled = extra.budgetAlerts,
+                    largeTxAlertEnabled = extra.largeTxEnabled,
+                    largeTxThresholdMinor = extra.largeTxThresholdMinor,
+                    weeklySummaryEnabled = extra.weeklySummaryEnabled,
+                    unusualSpendingEnabled = extra.unusualSpendingEnabled,
                     learnedRules = rules
                 )
             }.collect { state ->
@@ -140,6 +189,34 @@ class SettingsViewModel @Inject constructor(
                     settingsRepository.setBudgetAlertsEnabled(event.enabled)
                     if (event.enabled) {
                         budgetAlertChecker.recheckAllCurrentMonthBudgets()
+                    }
+                }
+            }
+            is SettingsUiEvent.SetLargeTxAlertEnabled -> {
+                viewModelScope.launch {
+                    settingsRepository.setLargeTxAlertEnabled(event.enabled)
+                }
+            }
+            is SettingsUiEvent.SetLargeTxThresholdMinor -> {
+                viewModelScope.launch {
+                    settingsRepository.setLargeTxThresholdMinor(event.thresholdMinor)
+                }
+            }
+            is SettingsUiEvent.SetWeeklySummaryEnabled -> {
+                viewModelScope.launch {
+                    settingsRepository.setWeeklySummaryEnabled(event.enabled)
+                    if (event.enabled) {
+                        weeklySummaryScheduler.scheduleNextSundayEvening()
+                    } else {
+                        weeklySummaryScheduler.cancel()
+                    }
+                }
+            }
+            is SettingsUiEvent.SetUnusualSpendingEnabled -> {
+                viewModelScope.launch {
+                    settingsRepository.setUnusualSpendingEnabled(event.enabled)
+                    if (event.enabled) {
+                        extraAlertChecker.checkUnusualSpending()
                     }
                 }
             }

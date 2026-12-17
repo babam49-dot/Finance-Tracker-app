@@ -70,6 +70,10 @@ interface SettingsRepository {
     val telebirrOnlineCommentsFlow: Flow<Boolean>
     val comparePreviousPeriodFlow: Flow<Boolean>
     val budgetAlertsEnabledFlow: Flow<Boolean>
+    val largeTxAlertEnabledFlow: Flow<Boolean>
+    val largeTxThresholdMinorFlow: Flow<Long>
+    val weeklySummaryEnabledFlow: Flow<Boolean>
+    val unusualSpendingEnabledFlow: Flow<Boolean>
 
     suspend fun setMode(mode: String)
     suspend fun setTheme(theme: String)
@@ -82,6 +86,10 @@ interface SettingsRepository {
     suspend fun setTelebirrOnlineComments(enabled: Boolean)
     suspend fun setComparePreviousPeriod(enabled: Boolean)
     suspend fun setBudgetAlertsEnabled(enabled: Boolean)
+    suspend fun setLargeTxAlertEnabled(enabled: Boolean)
+    suspend fun setLargeTxThresholdMinor(thresholdMinor: Long)
+    suspend fun setWeeklySummaryEnabled(enabled: Boolean)
+    suspend fun setUnusualSpendingEnabled(enabled: Boolean)
     suspend fun switchToLiveMode()
     suspend fun switchToDemoMode()
     suspend fun deleteAllUserData()

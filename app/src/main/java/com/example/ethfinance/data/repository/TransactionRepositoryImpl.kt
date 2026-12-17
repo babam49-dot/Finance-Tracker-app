@@ -11,6 +11,7 @@ import com.example.ethfinance.data.local.db.entity.CategorySource
 import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
+import com.example.ethfinance.domain.alerts.ExtraAlertChecker
 import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import com.example.ethfinance.domain.model.LearnedRule
 import com.example.ethfinance.domain.model.Transaction
@@ -27,7 +28,8 @@ class TransactionRepositoryImpl @Inject constructor(
     private val accountDao: AccountDao,
     private val categoryDao: CategoryDao,
     private val userRuleDao: UserRuleDao,
-    private val budgetAlertChecker: BudgetAlertChecker
+    private val budgetAlertChecker: BudgetAlertChecker,
+    private val extraAlertChecker: ExtraAlertChecker
 ) : TransactionRepository {
 
     override fun getTransactionsInRange(
@@ -87,6 +89,12 @@ class TransactionRepositoryImpl @Inject constructor(
             occurredAt = transaction.occurredAt,
             isSample = transaction.isSample
         )
+        extraAlertChecker.checkLargeTransaction(transaction, insertedId)
+        extraAlertChecker.checkUnusualSpending(
+            affectedCategoryIds = transaction.categoryId?.let(::setOf),
+            txOccurredAt = transaction.occurredAt,
+            txIsSample = transaction.isSample
+        )
         return insertedId
     }
 
@@ -100,6 +108,13 @@ class TransactionRepositoryImpl @Inject constructor(
             occurredAt = transaction.occurredAt,
             isSample = isThisMonthSample
         )
+        if (affectedCategories.isNotEmpty()) {
+            extraAlertChecker.checkUnusualSpending(
+                affectedCategoryIds = affectedCategories,
+                txOccurredAt = transaction.occurredAt,
+                txIsSample = isThisMonthSample
+            )
+        }
         if (previous != null && previous.occurredAt != transaction.occurredAt) {
             budgetAlertChecker.recheckAfterTransactionChange(
                 affectedCategoryIds = affectedCategories,
@@ -137,10 +152,16 @@ class TransactionRepositoryImpl @Inject constructor(
         } else {
             0
         }
+        val affectedCats = setOfNotNull(entity.categoryId, categoryId)
         budgetAlertChecker.recheckAfterTransactionChange(
-            affectedCategoryIds = setOfNotNull(entity.categoryId, categoryId),
+            affectedCategoryIds = affectedCats,
             occurredAt = if (appliedCount > 0) null else entity.occurredAt,
             isSample = entity.isSample
+        )
+        extraAlertChecker.checkUnusualSpending(
+            affectedCategoryIds = affectedCats,
+            txOccurredAt = if (appliedCount > 0) null else entity.occurredAt,
+            txIsSample = entity.isSample
         )
         return appliedCount
     }
@@ -171,10 +192,16 @@ class TransactionRepositoryImpl @Inject constructor(
         } else {
             0
         }
+        val affectedCats = setOfNotNull(entity.categoryId, categoryId)
         budgetAlertChecker.recheckAfterTransactionChange(
-            affectedCategoryIds = setOfNotNull(entity.categoryId, categoryId),
+            affectedCategoryIds = affectedCats,
             occurredAt = if (appliedCount > 0) null else entity.occurredAt,
             isSample = entity.isSample
+        )
+        extraAlertChecker.checkUnusualSpending(
+            affectedCategoryIds = affectedCats,
+            txOccurredAt = if (appliedCount > 0) null else entity.occurredAt,
+            txIsSample = entity.isSample
         )
         return appliedCount
     }

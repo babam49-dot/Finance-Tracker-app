@@ -16,6 +16,7 @@ import com.example.ethfinance.data.local.prefs.SettingsDataStore
 import com.example.ethfinance.data.remote.CbeReceiptClient
 import com.example.ethfinance.data.remote.ReceiptFetchResult
 import com.example.ethfinance.data.remote.TelebirrReceiptClient
+import com.example.ethfinance.domain.alerts.ExtraAlertChecker
 import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import com.example.ethfinance.domain.categorize.Categorizer
 import dagger.assisted.Assisted
@@ -61,7 +62,8 @@ class TelebirrReceiptSyncWorker @AssistedInject constructor(
     private val telebirrReceiptClient: TelebirrReceiptClient,
     private val cbeReceiptClient: CbeReceiptClient,
     private val categorizer: Categorizer,
-    private val budgetAlertChecker: BudgetAlertChecker
+    private val budgetAlertChecker: BudgetAlertChecker,
+    private val extraAlertChecker: ExtraAlertChecker
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -140,10 +142,16 @@ class TelebirrReceiptSyncWorker @AssistedInject constructor(
                                 updatedAt = System.currentTimeMillis()
                             )
                         )
+                        val affectedCats = setOfNotNull(tx.categoryId, newCategoryId)
                         budgetAlertChecker.recheckAfterTransactionChange(
-                            affectedCategoryIds = setOfNotNull(tx.categoryId, newCategoryId),
+                            affectedCategoryIds = affectedCats,
                             occurredAt = tx.occurredAt,
                             isSample = tx.isSample
+                        )
+                        extraAlertChecker.checkUnusualSpending(
+                            affectedCategoryIds = affectedCats.takeIf { it.isNotEmpty() },
+                            txOccurredAt = tx.occurredAt,
+                            txIsSample = tx.isSample
                         )
                     }
                 }

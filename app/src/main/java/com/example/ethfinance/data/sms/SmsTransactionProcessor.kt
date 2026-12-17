@@ -9,6 +9,7 @@ import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.TransactionType
 import com.example.ethfinance.data.sms.parser.ParsedSms
 import com.example.ethfinance.data.sms.parser.ParserEngine
+import com.example.ethfinance.domain.alerts.ExtraAlertChecker
 import com.example.ethfinance.domain.budget.BudgetAlertChecker
 import com.example.ethfinance.domain.categorize.Categorizer
 import java.security.MessageDigest
@@ -29,7 +30,8 @@ class SmsTransactionProcessor @Inject constructor(
     private val categorizer: Categorizer,
     private val accountDao: AccountDao,
     private val transactionDao: TransactionDao,
-    private val budgetAlertChecker: BudgetAlertChecker
+    private val budgetAlertChecker: BudgetAlertChecker,
+    private val extraAlertChecker: ExtraAlertChecker
 ) {
 
     suspend fun process(
@@ -175,6 +177,12 @@ class SmsTransactionProcessor @Inject constructor(
                 occurredAt = transaction.occurredAt,
                 isSample = transaction.isSample
             )
+            extraAlertChecker.checkLargeTransaction(transaction, insertedId)
+            extraAlertChecker.checkUnusualSpending(
+                affectedCategoryIds = transaction.categoryId?.let(::setOf),
+                txOccurredAt = transaction.occurredAt,
+                txIsSample = transaction.isSample
+            )
         }
         return ProcessedSmsResult(
             transactionId = insertedId,
@@ -244,10 +252,16 @@ class SmsTransactionProcessor @Inject constructor(
                 )
             )
             if (triggerBudgetCheck) {
+                val affectedCats = setOfNotNull(existing.categoryId, newCategoryId)
                 budgetAlertChecker.recheckAfterTransactionChange(
-                    affectedCategoryIds = setOfNotNull(existing.categoryId, newCategoryId),
+                    affectedCategoryIds = affectedCats,
                     occurredAt = existing.occurredAt,
                     isSample = existing.isSample
+                )
+                extraAlertChecker.checkUnusualSpending(
+                    affectedCategoryIds = affectedCats.takeIf { it.isNotEmpty() },
+                    txOccurredAt = existing.occurredAt,
+                    txIsSample = existing.isSample
                 )
             }
         }
