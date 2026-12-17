@@ -4,9 +4,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lightbulb
@@ -49,13 +54,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -63,6 +73,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -198,31 +209,64 @@ fun HomeScreen(
                 }
             }
 
-            // 6. Tracked Accounts Section
+            // 6. Tracked Accounts Card Deck
             item {
-                Text(
-                    text = stringResource(R.string.tracked_accounts_title),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    ),
-                    color = extendedColors.textLabel,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.tracked_accounts_title),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        ),
+                        color = extendedColors.textLabel
+                    )
+                    if (overview.accounts.size > 1) {
+                        Text(
+                            text = "Tap card to switch",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = extendedColors.textLabel
+                        )
+                    }
+                }
             }
 
-            items(overview.accounts, key = { it.id }) { account ->
-                AccountCard(
-                    account = account,
-                    masked = overview.areAmountsHidden,
-                    onClick = { onNavigateToAccount(account.id) }
-                )
+            if (overview.accounts.isEmpty()) {
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, extendedColors.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No tracked accounts yet. Switch to Live SMS Mode or log physical cash to add a card.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                item {
+                    TrackedAccountsCardDeck(
+                        accounts = overview.accounts,
+                        masked = overview.areAmountsHidden,
+                        onOpenAccount = { id -> onNavigateToAccount(id) },
+                        onAddCash = onNavigateToAddCash
+                    )
+                }
             }
 
-            // Bottom space for FAB
+            // Bottom space for FAB and floating pill bar
             item {
-                Spacer(modifier = Modifier.height(72.dp))
+                Spacer(modifier = Modifier.height(78.dp))
             }
         }
     }
@@ -734,5 +778,311 @@ fun AccountCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun TrackedAccountsCardDeck(
+    accounts: List<Account>,
+    masked: Boolean,
+    onOpenAccount: (Long) -> Unit,
+    onAddCash: () -> Unit
+) {
+    if (accounts.isEmpty()) return
+
+    var frontAccountId by remember(accounts.map { it.id }) {
+        mutableStateOf(accounts.first().id)
+    }
+
+    val frontAccount = accounts.firstOrNull { it.id == frontAccountId } ?: accounts.first()
+    val backAccounts = accounts.filter { it.id != frontAccount.id }
+    val headerStripStep = 44.dp
+    val frontCardHeight = 186.dp
+    val totalHeight = (headerStripStep * backAccounts.size) + frontCardHeight
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(totalHeight)
+    ) {
+        // Peeking stacked header strips for other tracked accounts (CBE, Telebirr, Cash, Other Banks)
+        backAccounts.forEachIndexed { index, account ->
+            val palette = accountCardPalette(account, index)
+            val topOffset = headerStripStep * index
+            Card(
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 12.dp, bottomEnd = 12.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset(y = topOffset)
+                    .height(92.dp)
+                    .clickable { frontAccountId = account.id }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.horizontalGradient(listOf(palette.first, palette.second)))
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = accountCardIcon(account.type),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = accountShortLabel(account),
+                                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = formatCardMaskedSuffix(account.maskedNumber),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1
+                            )
+                            val balText = account.currentBalanceMinor?.let {
+                                MoneyFormatter.formatSantim(it, masked = masked)
+                            } ?: "Unavailable"
+                            Text(
+                                text = balText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Front active card at bottom of stack
+        val frontOffset = headerStripStep * backAccounts.size
+        val frontIndex = accounts.indexOfFirst { it.id == frontAccount.id }.coerceAtLeast(0)
+        val frontPalette = accountCardPalette(frontAccount, frontIndex)
+
+        AnimatedContent(
+            targetState = frontAccount,
+            transitionSpec = {
+                fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+            },
+            label = "front_account_card",
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset(y = frontOffset)
+                .height(frontCardHeight)
+        ) { active ->
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { onOpenAccount(active.id) }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(frontPalette.first, frontPalette.second)
+                            )
+                        )
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // Top Row: Institution badge + account mask / Sample
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.2f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = accountCardIcon(active.type),
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = accountShortLabel(active),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (active.isSample) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color.Black.copy(alpha = 0.25f)
+                                    ) {
+                                        Text(
+                                            text = "SAMPLE",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = formatCardMaskedSuffix(active.maskedNumber),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+
+                        // Balance Row
+                        Column {
+                            Text(
+                                text = "Balance",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.78f)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (active.currentBalanceMinor != null) {
+                                    MoneyFormatter.formatSantim(active.currentBalanceMinor, masked = masked)
+                                } else {
+                                    stringResource(R.string.balance_unavailable)
+                                },
+                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        // Bottom Row: Account name + Updated + "+ Log Cash" dark pill
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = active.displayName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.95f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                active.balanceUpdatedAt?.let { updated ->
+                                    Text(
+                                        text = stringResource(R.string.updated_ago, DateUtils.formatRelativeTime(updated)),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = Color.White.copy(alpha = 0.75f),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = Color(0xFF15181E),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.clickable { onAddCash() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.btn_log_cash),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun accountCardIcon(type: AccountType) = when (type) {
+    AccountType.BANK_CBE -> Icons.Default.AccountBalance
+    AccountType.TELEBIRR -> Icons.Default.PhoneAndroid
+    AccountType.CASH -> Icons.Default.Payments
+    AccountType.BANK_OTHER -> Icons.Default.AccountBalance
+}
+
+private fun accountShortLabel(account: Account): String = when (account.type) {
+    AccountType.BANK_CBE -> "CBE"
+    AccountType.TELEBIRR -> "Telebirr"
+    AccountType.CASH -> "Physical Cash"
+    AccountType.BANK_OTHER -> account.institutionName.ifBlank { "Bank" }
+}
+
+private fun formatCardMaskedSuffix(maskedNumber: String): String {
+    val clean = maskedNumber.trim()
+    if (clean.isEmpty()) return "••••"
+    val last4 = clean.takeLast(4)
+    return if (clean.length > 4) "•••• $last4" else clean
+}
+
+private fun accountCardPalette(account: Account, index: Int): Pair<Color, Color> {
+    return when (account.type) {
+        AccountType.TELEBIRR -> Color(0xFF0B6B3A) to Color(0xFF159454)
+        AccountType.CASH -> Color(0xFF9E6B12) to Color(0xFFD1961E)
+        AccountType.BANK_CBE -> {
+            if (index % 2 == 0) Color(0xFF563DF0) to Color(0xFF7B63FF)
+            else Color(0xFF5B1A4D) to Color(0xFF8A2C75)
+        }
+        AccountType.BANK_OTHER -> Color(0xFF1E4E79) to Color(0xFF2B71B0)
     }
 }

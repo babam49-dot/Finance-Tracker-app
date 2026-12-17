@@ -1,9 +1,15 @@
 package com.example.ethfinance.presentation.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,6 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
@@ -113,87 +121,121 @@ fun AppNavigation(
     Scaffold(
         bottomBar = {
             if (isBottomBarVisible) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceAround,
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = Color(0xFF15181E),
+                        shape = RoundedCornerShape(999.dp),
+                        shadowElevation = 12.dp,
+                        border = BorderStroke(1.dp, Color(0xFF282E38)),
+                        modifier = Modifier.widthIn(max = 400.dp)
                     ) {
-                        bottomNavScreens.forEach { screen ->
-                            val selected = currentRoute == screen.route
-                            val label = when (screen) {
-                                Screen.Home -> stringResource(R.string.nav_home)
-                                Screen.Transactions -> stringResource(R.string.nav_transactions)
-                                Screen.Reports -> stringResource(R.string.nav_reports)
-                                Screen.Review -> stringResource(R.string.nav_review)
-                                Screen.Settings -> stringResource(R.string.nav_settings)
-                                else -> ""
-                            }
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        navController.navigate(screen.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                if (screen == Screen.Review && reviewCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = extendedColors.reviewOrange,
-                                                contentColor = Color.White
-                                            ) {
-                                                Text("$reviewCount", fontSize = 9.sp)
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = screen.icon,
-                                            contentDescription = label,
-                                            modifier = Modifier.size(24.dp),
-                                            tint = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF8C97A8)
-                                        )
-                                    }
-                                } else {
-                                    Icon(
-                                        imageVector = screen.icon,
-                                        contentDescription = label,
-                                        modifier = Modifier.size(24.dp),
-                                        tint = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF8C97A8)
-                                    )
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp, vertical = 7.dp)
+                                .animateContentSize(animationSpec = tween(240)),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            bottomNavScreens.forEach { screen ->
+                                val selected = currentRoute == screen.route
+                                val label = when (screen) {
+                                    Screen.Home -> stringResource(R.string.nav_home)
+                                    Screen.Transactions -> stringResource(R.string.nav_transactions)
+                                    Screen.Reports -> stringResource(R.string.nav_reports)
+                                    Screen.Review -> stringResource(R.string.nav_review)
+                                    Screen.Settings -> stringResource(R.string.nav_settings)
+                                    else -> ""
                                 }
 
-                                Spacer(modifier = Modifier.height(4.dp))
-
-                                Text(
-                                    text = label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF8C97A8),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                val containerColor by animateColorAsState(
+                                    targetValue = if (selected) Color.White else Color(0xFF232832),
+                                    animationSpec = tween(220),
+                                    label = "nav_pill_bg_${screen.route}"
                                 )
+                                val contentTint by animateColorAsState(
+                                    targetValue = if (selected) Color(0xFF15181E) else Color(0xFFD5DCE6),
+                                    animationSpec = tween(220),
+                                    label = "nav_pill_tint_${screen.route}"
+                                )
+
+                                Surface(
+                                    color = containerColor,
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier
+                                        .height(42.dp)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            navController.navigate(screen.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (selected) 14.dp else 11.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        if (screen == Screen.Review && reviewCount > 0) {
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge(
+                                                        containerColor = extendedColors.reviewOrange,
+                                                        contentColor = Color.White
+                                                    ) {
+                                                        Text("$reviewCount", fontSize = 9.sp)
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = screen.icon,
+                                                    contentDescription = label,
+                                                    modifier = Modifier.size(20.dp),
+                                                    tint = contentTint
+                                                )
+                                            }
+                                        } else {
+                                            Icon(
+                                                imageVector = screen.icon,
+                                                contentDescription = label,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = contentTint
+                                            )
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = selected,
+                                            enter = fadeIn(tween(180)) + expandHorizontally(tween(220)),
+                                            exit = fadeOut(tween(140)) + shrinkHorizontally(tween(180))
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = contentTint,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
