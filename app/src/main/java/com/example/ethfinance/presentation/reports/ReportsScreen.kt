@@ -654,11 +654,19 @@ fun ReportsScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                                state.insights.forEach { insight ->
+                                if (state.insights.isEmpty()) {
                                     Text(
-                                        text = "• $insight",
-                                        style = MaterialTheme.typography.bodyMedium
+                                        text = "No spending insights for this period yet.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                } else {
+                                    state.insights.forEach { insight ->
+                                        Text(
+                                            text = "• $insight",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
                                 }
                             }
                         }

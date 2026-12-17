@@ -141,4 +141,82 @@ class ReportsAnalyticsCalculatorTest {
         assertEquals(BudgetStatusLevel.WARNING, transport.statusLevel)
         assertEquals(2_000L, transport.dailyAllowanceMinor)
     }
+
+    @Test
+    fun buildInsights_capsAt4AndHidesEmptyData() {
+        val monthRange = DateUtils.getReportPeriodRange(DateUtils.ReportPeriod.MONTH, offset = 0)
+        val emptyInsights = ReportsAnalyticsCalculator.buildInsights(
+            expenseTxs = emptyList(),
+            prevExpenseTxs = emptyList(),
+            allTxs = emptyList(),
+            slices = emptyList(),
+            categories = categories,
+            budgets = emptyList(),
+            range = monthRange,
+            compareSuffix = "vs last month",
+            areAmountsHidden = false
+        )
+        assertTrue(emptyInsights.isEmpty())
+
+        val curTxs = listOf(
+            tx(1, 2L, 300_000L, monthRange.startEpochMillis + 86_400_000L).copy(feeMinor = 1_500L),
+            tx(2, 1L, 100_000L, monthRange.startEpochMillis + 86_400_000L)
+        )
+        val prevTxs = listOf(
+            tx(3, 2L, 150_000L, monthRange.startEpochMillis - 86_400_000L)
+        )
+        val slices = ReportsAnalyticsCalculator.buildSlices(curTxs, prevTxs, categories, compareEnabled = true)
+        val budgets = listOf(
+            BudgetProgressUiModel(
+                id = 1L,
+                categoryId = 2L,
+                categoryName = "Food & Dining",
+                categoryColorHex = "#EF4444",
+                spentMinor = 300_000L,
+                limitMinor = 350_000L,
+                percentUsed = 85.7,
+                progressFraction = 0.857f,
+                statusLevel = BudgetStatusLevel.WARNING,
+                overByMinor = 0L,
+                remainingDays = 10,
+                dailyAllowanceMinor = 5_000L,
+                isOverall = false
+            )
+        )
+
+        val generated = ReportsAnalyticsCalculator.buildInsights(
+            expenseTxs = curTxs,
+            prevExpenseTxs = prevTxs,
+            allTxs = curTxs,
+            slices = slices,
+            categories = categories,
+            budgets = budgets,
+            range = monthRange,
+            compareSuffix = "vs last month",
+            areAmountsHidden = false,
+            nowMillis = monthRange.startEpochMillis + 9L * 86_400_000L
+        )
+
+        assertEquals(4, generated.size)
+        assertTrue(generated[0].contains("Food & Dining accounts for 75.0%"))
+        assertTrue(generated[1].contains("Highest spending day is"))
+        assertTrue(generated[2].contains("Food & Dining spending is up 100.0% vs last month"))
+        assertTrue(generated[3].contains("Budget warning: Food & Dining reached 85%"))
+
+        val withFeesAndDaily = ReportsAnalyticsCalculator.buildInsights(
+            expenseTxs = curTxs,
+            prevExpenseTxs = emptyList(),
+            allTxs = curTxs,
+            slices = slices,
+            categories = categories,
+            budgets = emptyList(),
+            range = monthRange,
+            compareSuffix = "vs last month",
+            areAmountsHidden = false,
+            nowMillis = monthRange.startEpochMillis + 9L * 86_400_000L
+        )
+        assertEquals(4, withFeesAndDaily.size)
+        assertTrue(withFeesAndDaily[2].contains("Total fees and service charges paid: 15.00 ETB"))
+        assertTrue(withFeesAndDaily[3].contains("Average daily spend:"))
+    }
 }

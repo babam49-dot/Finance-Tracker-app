@@ -304,36 +304,84 @@ object ReportsAnalyticsCalculator {
 
     fun buildInsights(
         expenseTxs: List<Transaction>,
+        prevExpenseTxs: List<Transaction>,
         allTxs: List<Transaction>,
         slices: List<CategorySlice>,
-        expenseComparison: MetricComparison?,
-        compareEnabled: Boolean,
+        categories: Map<Long, CategoryEntity>,
+        budgets: List<BudgetProgressUiModel>,
+        range: DateUtils.DateRange,
         compareSuffix: String,
-        areAmountsHidden: Boolean
+        areAmountsHidden: Boolean,
+        nowMillis: Long = System.currentTimeMillis()
     ): List<String> {
-        if (expenseTxs.isEmpty()) {
-            return listOf("No spending recorded in this period yet.")
-        }
-
         val insights = mutableListOf<String>()
+
+        // 1. Top category and its share of total spend
         val topSlice = slices.firstOrNull()
-        if (topSlice != null) {
+        if (topSlice != null && topSlice.amountMinor > 0L) {
             insights.add(
                 "${topSlice.categoryName} accounts for ${"%.1f".format(Locale.US, topSlice.percentage)}% of your total spend."
             )
         }
 
-        val dayFmt = SimpleDateFormat("EEE, d MMM", Locale.US).apply {
-            timeZone = DateUtils.ADDIS_TIME_ZONE
-        }
-        val byDay = expenseTxs.groupBy { dayFmt.format(Date(it.occurredAt)) }
-            .mapValues { (_, list) -> list.sumOf { it.amountMinor } }
-        val peakDay = byDay.maxByOrNull { it.value }
-        if (peakDay != null) {
-            val amt = MoneyFormatter.formatSantim(peakDay.value, masked = areAmountsHidden)
-            insights.add("Highest spending day was ${peakDay.key} ($amt).")
+        // 2. Highest spending day (of the week) and the amount
+        if (expenseTxs.isNotEmpty()) {
+            val weekdayFmt = SimpleDateFormat("EEEE", Locale.US).apply {
+                timeZone = DateUtils.ADDIS_TIME_ZONE
+            }
+            val byWeekday = expenseTxs.groupBy { weekdayFmt.format(Date(it.occurredAt)) }
+                .mapValues { (_, list) -> list.sumOf { it.amountMinor } }
+            val peakWeekday = byWeekday.maxByOrNull { it.value }
+            if (peakWeekday != null && peakWeekday.value > 0L) {
+                val amt = MoneyFormatter.formatSantim(peakWeekday.value, masked = areAmountsHidden)
+                insights.add("Highest spending day is ${peakWeekday.key} ($amt).")
+            }
         }
 
+        // 3. Change vs previous period for the biggest category that changed
+        if (expenseTxs.isNotEmpty() && prevExpenseTxs.isNotEmpty()) {
+            val curByCat = expenseTxs.groupBy { it.categoryId }.mapValues { (_, l) -> l.sumOf { it.amountMinor } }
+            val prevByCat = prevExpenseTxs.groupBy { it.categoryId }.mapValues { (_, l) -> l.sumOf { it.amountMinor } }
+            val changedCategories = (curByCat.keys + prevByCat.keys).distinct().mapNotNull { catId ->
+                val curAmt = curByCat[catId] ?: 0L
+                val prevAmt = prevByCat[catId] ?: 0L
+                if (prevAmt <= 0L || curAmt == prevAmt) return@mapNotNull null
+                val deltaMinor = abs(curAmt - prevAmt)
+                val pctChange = (deltaMinor.toDouble() / prevAmt.toDouble()) * 100.0
+                if (pctChange < 0.1) return@mapNotNull null
+                Triple(catId, deltaMinor, Pair(pctChange, curAmt > prevAmt))
+            }
+            val biggestChange = changedCategories.maxByOrNull { it.second }
+            if (biggestChange != null) {
+                val catName = biggestChange.first?.let { categories[it]?.nameResKey } ?: "Uncategorized"
+                val (pctChange, isIncrease) = biggestChange.third
+                val direction = if (isIncrease) "up" else "down"
+                insights.add(
+                    "$catName spending is $direction ${"%.1f".format(Locale.US, pctChange)}% $compareSuffix."
+                )
+            }
+        }
+
+        // 4. Budget warning if any budget is above 80%
+        val highestWarningBudget = budgets
+            .filter { it.percentUsed > 80.0 }
+            .maxByOrNull { it.percentUsed }
+        if (highestWarningBudget != null) {
+            val pctInt = highestWarningBudget.percentUsed.toInt()
+            if (highestWarningBudget.overByMinor > 0L) {
+                insights.add(
+                    "Budget alert: ${highestWarningBudget.categoryName} is at $pctInt% (over by ${MoneyFormatter.formatSantim(highestWarningBudget.overByMinor, masked = areAmountsHidden)})."
+                )
+            } else {
+                val spentStr = MoneyFormatter.formatAmountOnly(highestWarningBudget.spentMinor, masked = areAmountsHidden)
+                val limitStr = MoneyFormatter.formatSantim(highestWarningBudget.limitMinor, masked = areAmountsHidden)
+                insights.add(
+                    "Budget warning: ${highestWarningBudget.categoryName} reached $pctInt% ($spentStr / $limitStr)."
+                )
+            }
+        }
+
+        // 5. Total fees and service charges paid
         val totalFees = allTxs.filter { !it.isExcludedFromReports }.sumOf { it.feeMinor }
         if (totalFees > 0L) {
             insights.add(
@@ -341,14 +389,22 @@ object ReportsAnalyticsCalculator {
             )
         }
 
-        if (compareEnabled && expenseComparison != null && expenseComparison.hasPreviousData) {
-            val dir = if (expenseComparison.isIncrease) "more" else "less"
+        // 6. Average daily spending and projected month-end total
+        val totalSpent = expenseTxs.sumOf { it.amountMinor }
+        if (totalSpent > 0L) {
+            val dayMillis = 86_400_000L
+            val effectiveEnd = minOf(nowMillis, range.endEpochMillis).coerceAtLeast(range.startEpochMillis)
+            val elapsedDays = (((effectiveEnd - range.startEpochMillis) / dayMillis).toInt() + 1).coerceAtLeast(1)
+            val avgDailyMinor = totalSpent / elapsedDays
+            val cal = Calendar.getInstance(DateUtils.ADDIS_TIME_ZONE).apply { timeInMillis = nowMillis }
+            val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
+            val projectedMonthEndMinor = avgDailyMinor * daysInMonth
             insights.add(
-                "You spent ${"%.1f".format(Locale.US, expenseComparison.percentChange)}% $dir $compareSuffix."
+                "Average daily spend: ${MoneyFormatter.formatSantim(avgDailyMinor, masked = areAmountsHidden)} (projected month-end: ${MoneyFormatter.formatSantim(projectedMonthEndMinor, masked = areAmountsHidden)})."
             )
         }
 
-        return insights
+        return insights.take(4)
     }
 
     fun buildBudgetProgressItems(
@@ -447,15 +503,11 @@ class ReportsViewModel @Inject constructor(
                     range.endEpochMillis,
                     isSample = isSample
                 )
-                val prevFlow = if (compareEnabled) {
-                    transactionRepository.getTransactionsInRange(
-                        prevRange.startEpochMillis,
-                        prevRange.endEpochMillis,
-                        isSample = isSample
-                    )
-                } else {
-                    flowOf(emptyList())
-                }
+                val prevFlow = transactionRepository.getTransactionsInRange(
+                    prevRange.startEpochMillis,
+                    prevRange.endEpochMillis,
+                    isSample = isSample
+                )
                 val thisMonthRange = DateUtils.getPeriodRange(DateUtils.PeriodType.THIS_MONTH)
                 val thisMonthFlow = transactionRepository.getTransactionsInRange(
                     thisMonthRange.startEpochMillis,
@@ -576,10 +628,12 @@ class ReportsViewModel @Inject constructor(
 
                     val insights = ReportsAnalyticsCalculator.buildInsights(
                         expenseTxs = expenseTxs,
+                        prevExpenseTxs = prevExpenseTxs,
                         allTxs = validCurrent,
                         slices = slices,
-                        expenseComparison = expenseComp,
-                        compareEnabled = compareEnabled,
+                        categories = catMap,
+                        budgets = budgetProgressList,
+                        range = range,
                         compareSuffix = compareSuffix,
                         areAmountsHidden = hideAmounts
                     )
