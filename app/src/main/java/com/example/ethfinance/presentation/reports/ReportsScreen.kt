@@ -60,6 +60,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +73,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,8 +98,11 @@ import com.example.ethfinance.R
 import com.example.ethfinance.core.designsystem.LocalExtendedColors
 import com.example.ethfinance.core.util.DateUtils
 import com.example.ethfinance.core.util.MoneyFormatter
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -114,6 +120,8 @@ fun ReportsScreen(
     val state by viewModel.uiState.collectAsState()
     val extendedColors = LocalExtendedColors.current
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     if (state.showCustomDatePicker) {
         val pickerState = rememberDateRangePickerState(
@@ -150,6 +158,7 @@ fun ReportsScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -679,7 +688,12 @@ fun ReportsScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { exportCsv(context, state) },
+                                onClick = {
+                                    val error = exportCsv(context, state)
+                                    if (error != null) {
+                                        coroutineScope.launch { snackbarHostState.showSnackbar(error) }
+                                    }
+                                },
                                 shape = RoundedCornerShape(16.dp),
                                 border = BorderStroke(1.dp, extendedColors.cardBorder),
                                 modifier = Modifier.weight(1f)
@@ -690,7 +704,12 @@ fun ReportsScreen(
                             }
 
                             Button(
-                                onClick = { exportPdf(context, state) },
+                                onClick = {
+                                    val error = exportPdf(context, state)
+                                    if (error != null) {
+                                        coroutineScope.launch { snackbarHostState.showSnackbar(error) }
+                                    }
+                                },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.weight(1f)
@@ -1107,56 +1126,175 @@ private fun parseColorSafe(hex: String): Color {
     }
 }
 
-private fun exportCsv(context: Context, state: ReportsUiState) {
-    try {
+private fun exportCsv(context: Context, state: ReportsUiState): String? {
+    if (state.periodTransactions.isEmpty()) {
+        return "No transactions in ${state.dateRangeLabel} to export."
+    }
+    return try {
         val file = File(context.cacheDir, "eth_finance_report.csv")
-        file.bufferedWriter().use { writer ->
-            writer.write("Period,${state.dateRangeLabel}\n")
-            writer.write("Category,Amount,Percentage\n")
-            for (slice in state.categorySlices) {
-                val amt = MoneyFormatter.formatSantim(slice.amountMinor)
-                writer.write("\"${slice.categoryName}\",\"$amt\",${"%.1f".format(Locale.US, slice.percentage)}%\n")
-            }
-        }
+        val csvContent = ReportsExportFormatter.buildCsv(state.periodTransactions)
+        file.writeText(csvContent, Charsets.UTF_8)
         shareFile(context, file, "text/csv")
+        null
     } catch (e: Exception) {
         e.printStackTrace()
+        "Failed to export CSV: ${e.message ?: "Unknown error"}"
     }
 }
 
-private fun exportPdf(context: Context, state: ReportsUiState) {
-    try {
-        val document = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-        val page = document.startPage(pageInfo)
+private fun exportPdf(context: Context, state: ReportsUiState): String? {
+    if (state.periodTransactions.isEmpty() && state.budgetProgressList.isEmpty()) {
+        return "No report data in ${state.dateRangeLabel} to export."
+    }
+    val document = PdfDocument()
+    return try {
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 40f
+        val maxY = 795f
 
-        val canvas = page.canvas
-        val paint = Paint().apply {
+        var pageNumber = 1
+        var page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+        var canvas = page.canvas
+        var y = 54f
+
+        val titlePaint = Paint().apply {
             textSize = 18f
             isFakeBoldText = true
+            color = android.graphics.Color.parseColor("#0B6B3A")
+        }
+        val sectionPaint = Paint().apply {
+            textSize = 13f
+            isFakeBoldText = true
+            color = android.graphics.Color.BLACK
+        }
+        val headerPaint = Paint().apply {
+            textSize = 10.5f
+            isFakeBoldText = true
+            color = android.graphics.Color.DKGRAY
+        }
+        val bodyPaint = Paint().apply {
+            textSize = 10.5f
+            isFakeBoldText = false
+            color = android.graphics.Color.BLACK
+        }
+        val linePaint = Paint().apply {
+            strokeWidth = 1f
+            color = android.graphics.Color.LTGRAY
         }
 
-        canvas.drawText("Ethiopian Finance Tracker - Financial Report", 40f, 60f, paint)
+        fun ensureSpace(neededHeight: Float) {
+            if (y + neededHeight > maxY) {
+                document.finishPage(page)
+                pageNumber++
+                page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                canvas = page.canvas
+                y = 50f
+            }
+        }
 
-        paint.textSize = 12f
-        paint.isFakeBoldText = false
-        canvas.drawText("Period: ${state.dateRangeLabel}", 40f, 85f, paint)
-        canvas.drawText("Total Income: ${MoneyFormatter.formatSantim(state.totalIncomeMinor)}", 40f, 110f, paint)
-        canvas.drawText("Total Expenses: ${MoneyFormatter.formatSantim(state.totalExpenseMinor)}", 40f, 130f, paint)
-        canvas.drawText("Net Saved: ${MoneyFormatter.formatSantim(state.netSavedMinor, includeSign = true)}", 40f, 150f, paint)
+        fun drawSectionHeader(title: String) {
+            ensureSpace(36f)
+            canvas.drawText(title, margin, y, sectionPaint)
+            y += 6f
+            canvas.drawLine(margin, y, pageWidth - margin, y, linePaint)
+            y += 16f
+        }
 
-        var y = 190f
-        canvas.drawText("Category Breakdown:", 40f, y, paint)
-        y += 20f
+        fun truncateText(text: String, maxChars: Int): String {
+            return if (text.length <= maxChars) text else text.take(maxChars - 1) + "…"
+        }
 
-        for (slice in state.categorySlices) {
-            canvas.drawText(
-                "${slice.categoryName}: ${MoneyFormatter.formatSantim(slice.amountMinor)} (${"%.1f".format(Locale.US, slice.percentage)}%)",
-                60f,
-                y,
-                paint
-            )
-            y += 20f
+        // Title & Period
+        canvas.drawText("Ethiopian Finance Tracker — Financial Report", margin, y, titlePaint)
+        y += 22f
+        canvas.drawText("Period: ${state.dateRangeLabel}", margin, y, headerPaint)
+        y += 26f
+
+        // 1. Summary Section
+        drawSectionHeader(state.summaryTitle)
+        canvas.drawText("Total Income: ${MoneyFormatter.formatSantim(state.totalIncomeMinor)}", margin, y, bodyPaint)
+        y += 16f
+        canvas.drawText("Total Spent: ${MoneyFormatter.formatSantim(state.totalExpenseMinor)}", margin, y, bodyPaint)
+        y += 16f
+        canvas.drawText("Net Saved: ${MoneyFormatter.formatSantim(state.netSavedMinor, includeSign = true)}", margin, y, bodyPaint)
+        y += 26f
+
+        // 2. Category Breakdown Table
+        drawSectionHeader("Category Breakdown")
+        if (state.categorySlices.isEmpty()) {
+            canvas.drawText("No expenses recorded in this period.", margin, y, bodyPaint)
+            y += 22f
+        } else {
+            ensureSpace(24f)
+            canvas.drawText("Category", margin, y, headerPaint)
+            canvas.drawText("Amount", 320f, y, headerPaint)
+            canvas.drawText("Share", 490f, y, headerPaint)
+            y += 14f
+            for (slice in state.categorySlices) {
+                ensureSpace(18f)
+                canvas.drawText(truncateText(slice.categoryName, 36), margin, y, bodyPaint)
+                canvas.drawText(MoneyFormatter.formatSantim(slice.amountMinor), 320f, y, bodyPaint)
+                canvas.drawText("${"%.1f".format(Locale.US, slice.percentage)}%", 490f, y, bodyPaint)
+                y += 16f
+            }
+            y += 12f
+        }
+
+        // 3. Budget Status Table
+        drawSectionHeader("Budget Status (This Calendar Month)")
+        if (state.budgetProgressList.isEmpty()) {
+            canvas.drawText("No monthly budgets configured.", margin, y, bodyPaint)
+            y += 22f
+        } else {
+            ensureSpace(24f)
+            canvas.drawText("Budget", margin, y, headerPaint)
+            canvas.drawText("Spent / Limit", 240f, y, headerPaint)
+            canvas.drawText("Status", 470f, y, headerPaint)
+            y += 14f
+            for (budget in state.budgetProgressList) {
+                ensureSpace(18f)
+                val statusLabel = if (budget.overByMinor > 0L) {
+                    "${budget.percentUsed.roundToInt()}% (Over)"
+                } else {
+                    "${budget.percentUsed.roundToInt()}%"
+                }
+                val spentLimitText = "${MoneyFormatter.formatAmountOnly(budget.spentMinor)} / ${MoneyFormatter.formatSantim(budget.limitMinor)}"
+                canvas.drawText(truncateText(budget.categoryName, 26), margin, y, bodyPaint)
+                canvas.drawText(truncateText(spentLimitText, 30), 240f, y, bodyPaint)
+                canvas.drawText(statusLabel, 470f, y, bodyPaint)
+                y += 16f
+            }
+            y += 12f
+        }
+
+        // 4. Top 10 Expenses Table
+        drawSectionHeader("Top 10 Expenses")
+        if (state.top10Expenses.isEmpty()) {
+            canvas.drawText("No expenses recorded in this period.", margin, y, bodyPaint)
+            y += 18f
+        } else {
+            ensureSpace(24f)
+            val dateFmt = SimpleDateFormat("d MMM", Locale.US).apply {
+                timeZone = DateUtils.ADDIS_TIME_ZONE
+            }
+            canvas.drawText("#", margin, y, headerPaint)
+            canvas.drawText("Date", 65f, y, headerPaint)
+            canvas.drawText("Description / Category", 130f, y, headerPaint)
+            canvas.drawText("Amount", 435f, y, headerPaint)
+            y += 14f
+            state.top10Expenses.forEachIndexed { idx, tx ->
+                ensureSpace(18f)
+                val desc = tx.note?.takeIf { it.isNotBlank() }
+                    ?: tx.counterpartyName?.takeIf { it.isNotBlank() }
+                    ?: (tx.categoryName ?: "Expense")
+                val catSuffix = tx.categoryName?.takeIf { it != desc }?.let { " ($it)" } ?: ""
+                canvas.drawText("${idx + 1}.", margin, y, bodyPaint)
+                canvas.drawText(dateFmt.format(Date(tx.occurredAt)), 65f, y, bodyPaint)
+                canvas.drawText(truncateText("$desc$catSuffix", 42), 130f, y, bodyPaint)
+                canvas.drawText(MoneyFormatter.formatSantim(tx.amountMinor), 435f, y, bodyPaint)
+                y += 16f
+            }
         }
 
         document.finishPage(page)
@@ -1165,11 +1303,14 @@ private fun exportPdf(context: Context, state: ReportsUiState) {
         FileOutputStream(file).use { output ->
             document.writeTo(output)
         }
-        document.close()
 
         shareFile(context, file, "application/pdf")
+        null
     } catch (e: Exception) {
         e.printStackTrace()
+        "Failed to export PDF: ${e.message ?: "Unknown error"}"
+    } finally {
+        document.close()
     }
 }
 

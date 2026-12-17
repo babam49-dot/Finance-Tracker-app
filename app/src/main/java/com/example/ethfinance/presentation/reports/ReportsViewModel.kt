@@ -124,8 +124,45 @@ data class ReportsUiState(
     val goalProgressList: List<GoalProgressReportUiModel> = emptyList(),
     val remainingDaysInMonth: Int = 1,
     val insights: List<String> = emptyList(),
+    val periodTransactions: List<Transaction> = emptyList(),
+    val top10Expenses: List<Transaction> = emptyList(),
     val areAmountsHidden: Boolean = false
 )
+
+object ReportsExportFormatter {
+
+    fun buildCsv(transactions: List<Transaction>): String {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
+            timeZone = DateUtils.ADDIS_TIME_ZONE
+        }
+        val sb = StringBuilder()
+        sb.append("date,description,category,account,amount,type\n")
+        for (tx in transactions) {
+            val dateStr = dateFmt.format(Date(tx.occurredAt))
+            val description = tx.note?.takeIf { it.isNotBlank() }
+                ?: tx.counterpartyName?.takeIf { it.isNotBlank() }
+                ?: tx.reference?.takeIf { it.isNotBlank() }
+                ?: tx.type.name
+            val category = tx.categoryName ?: "Uncategorized"
+            val account = tx.accountName.ifBlank { "Account" }
+            val amount = MoneyFormatter.formatSantim(tx.amountMinor)
+            val type = tx.type.name
+
+            sb.append(csvCell(dateStr)).append(',')
+                .append(csvCell(description)).append(',')
+                .append(csvCell(category)).append(',')
+                .append(csvCell(account)).append(',')
+                .append(csvCell(amount)).append(',')
+                .append(csvCell(type)).append('\n')
+        }
+        return sb.toString()
+    }
+
+    private fun csvCell(value: String): String {
+        val sanitized = value.replace("\r\n", " ").replace("\n", " ").replace("\"", "\"\"")
+        return "\"$sanitized\""
+    }
+}
 
 object ReportsAnalyticsCalculator {
 
@@ -663,6 +700,8 @@ class ReportsViewModel @Inject constructor(
                         goalProgressList = goalProgressList,
                         remainingDaysInMonth = remainingDays,
                         insights = insights,
+                        periodTransactions = validCurrent.sortedByDescending { it.occurredAt },
+                        top10Expenses = expenseTxs.sortedByDescending { it.amountMinor }.take(10),
                         areAmountsHidden = hideAmounts
                     )
                 }

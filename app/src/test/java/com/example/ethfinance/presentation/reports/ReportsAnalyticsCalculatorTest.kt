@@ -219,4 +219,23 @@ class ReportsAnalyticsCalculatorTest {
         assertTrue(withFeesAndDaily[2].contains("Total fees and service charges paid: 15.00 ETB"))
         assertTrue(withFeesAndDaily[3].contains("Average daily spend:"))
     }
+
+    @Test
+    fun exportCsv_formatsRequiredColumnsAndEscapesQuotes() {
+        val sampleTx = tx(id = 1L, categoryId = 2L, amountMinor = 124_000L).copy(
+            accountName = "CBE Account",
+            categoryName = "Food & Dining",
+            note = "Lunch \"Tomoca\" Coffee"
+        )
+
+        val csv = ReportsExportFormatter.buildCsv(listOf(sampleTx))
+        val lines = csv.trimEnd().lines()
+        assertEquals(2, lines.size)
+        assertEquals("date,description,category,account,amount,type", lines[0])
+        assertTrue(lines[1].contains("\"Lunch \"\"Tomoca\"\" Coffee\""))
+        assertTrue(lines[1].contains("\"Food & Dining\""))
+        assertTrue(lines[1].contains("\"CBE Account\""))
+        assertTrue(lines[1].contains("\"1,240.00 ETB\""))
+        assertTrue(lines[1].contains("\"EXPENSE\""))
+    }
 }
