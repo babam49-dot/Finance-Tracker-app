@@ -433,7 +433,8 @@ object ReportsAnalyticsCalculator {
             val effectiveEnd = minOf(nowMillis, range.endEpochMillis).coerceAtLeast(range.startEpochMillis)
             val elapsedDays = (((effectiveEnd - range.startEpochMillis) / dayMillis).toInt() + 1).coerceAtLeast(1)
             val avgDailyMinor = totalSpent / elapsedDays
-            val cal = Calendar.getInstance(DateUtils.ADDIS_TIME_ZONE).apply { timeInMillis = nowMillis }
+            val calRef = if (nowMillis in range.startEpochMillis..range.endEpochMillis) nowMillis else range.startEpochMillis
+            val cal = Calendar.getInstance(DateUtils.ADDIS_TIME_ZONE).apply { timeInMillis = calRef }
             val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
             val projectedMonthEndMinor = avgDailyMinor * daysInMonth
             insights.add(

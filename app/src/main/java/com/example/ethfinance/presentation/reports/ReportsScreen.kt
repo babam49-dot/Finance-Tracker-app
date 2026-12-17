@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -90,6 +93,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -276,7 +281,13 @@ fun ReportsScreen(
                                         text = state.dateRangeLabel,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 4.dp)
                                     )
 
                                     IconButton(
@@ -311,7 +322,7 @@ fun ReportsScreen(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -322,9 +333,11 @@ fun ReportsScreen(
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = MoneyFormatter.formatSantim(state.totalExpenseMinor, masked = state.areAmountsHidden),
-                                            style = MaterialTheme.typography.titleLarge,
+                                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
                                             fontWeight = FontWeight.Bold,
-                                            color = extendedColors.expenseRed
+                                            color = extendedColors.expenseRed,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         if (state.compareWithPrevious) {
                                             Spacer(modifier = Modifier.height(4.dp))
@@ -343,21 +356,26 @@ fun ReportsScreen(
                                         Text(
                                             text = "Net Saved",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.End
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = MoneyFormatter.formatSantim(state.netSavedMinor, includeSign = true, masked = state.areAmountsHidden),
-                                            style = MaterialTheme.typography.titleLarge,
+                                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
                                             fontWeight = FontWeight.Bold,
-                                            color = if (state.netSavedMinor >= 0) extendedColors.incomeGreen else extendedColors.expenseRed
+                                            color = if (state.netSavedMinor >= 0) extendedColors.incomeGreen else extendedColors.expenseRed,
+                                            textAlign = TextAlign.End,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         if (state.compareWithPrevious) {
                                             Spacer(modifier = Modifier.height(4.dp))
                                             ComparisonLabel(
                                                 comparison = state.savingsComparison,
                                                 periodSuffix = state.comparePeriodSuffix,
-                                                isExpenseMetric = false
+                                                isExpenseMetric = false,
+                                                textAlign = TextAlign.End
                                             )
                                         }
                                     }
@@ -374,7 +392,10 @@ fun ReportsScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.toggle_compare),
-                                        style = MaterialTheme.typography.bodyMedium
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
                                     )
                                     Switch(
                                         checked = state.compareWithPrevious,
@@ -429,17 +450,24 @@ fun ReportsScreen(
                                             }
                                         )
 
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.widthIn(max = 112.dp)
+                                        ) {
                                             Text(
                                                 text = "Total Spent",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = extendedColors.textLabel
+                                                color = extendedColors.textLabel,
+                                                maxLines = 1
                                             )
                                             Text(
                                                 text = MoneyFormatter.formatSantim(state.totalExpenseMinor, masked = state.areAmountsHidden),
-                                                style = MaterialTheme.typography.titleMedium,
+                                                style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -466,7 +494,9 @@ fun ReportsScreen(
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.weight(1f)
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(end = 8.dp)
                                                 ) {
                                                     Box(
                                                         modifier = Modifier
@@ -477,7 +507,9 @@ fun ReportsScreen(
                                                     Text(
                                                         text = slice.categoryName,
                                                         style = MaterialTheme.typography.bodyMedium,
-                                                        color = MaterialTheme.colorScheme.onSurface
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
 
@@ -700,7 +732,11 @@ fun ReportsScreen(
                             ) {
                                 Icon(imageVector = Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_export_csv))
+                                Text(
+                                    text = stringResource(R.string.action_export_csv),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             Button(
@@ -716,7 +752,11 @@ fun ReportsScreen(
                             ) {
                                 Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_export_pdf))
+                                Text(
+                                    text = stringResource(R.string.action_export_pdf),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -734,14 +774,16 @@ fun ReportsScreen(
 private fun ComparisonLabel(
     comparison: MetricComparison?,
     periodSuffix: String,
-    isExpenseMetric: Boolean
+    isExpenseMetric: Boolean,
+    textAlign: TextAlign = TextAlign.Start
 ) {
     val extendedColors = LocalExtendedColors.current
     if (comparison == null || !comparison.hasPreviousData) {
         Text(
             text = "No data to compare",
             style = MaterialTheme.typography.labelSmall,
-            color = extendedColors.textLabel
+            color = extendedColors.textLabel,
+            textAlign = textAlign
         )
         return
     }
@@ -757,7 +799,8 @@ private fun ComparisonLabel(
         text = "$arrow ${"%.1f".format(Locale.US, comparison.percentChange)}% $periodSuffix",
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = color
+        color = color,
+        textAlign = textAlign
     )
 }
 
@@ -911,7 +954,7 @@ fun TrendAreaChart(
             // Y-axis labels (Max, Mid, 0)
             Column(
                 modifier = Modifier
-                    .width(74.dp)
+                    .width(86.dp)
                     .fillMaxHeight()
                     .padding(end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -919,21 +962,27 @@ fun TrendAreaChart(
             ) {
                 Text(
                     text = MoneyFormatter.formatSantim(maxVal, masked = areAmountsHidden),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
                     color = extendedColors.textLabel,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = MoneyFormatter.formatSantim(midVal, masked = areAmountsHidden),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
                     color = extendedColors.textLabel,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = MoneyFormatter.formatSantim(0L, masked = areAmountsHidden),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
                     color = extendedColors.textLabel,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -1102,7 +1151,7 @@ fun TrendAreaChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 74.dp, top = 4.dp),
+                .padding(start = 86.dp, top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             xLabelIndices.forEach { idx ->
@@ -1424,6 +1473,7 @@ private fun BudgetsReportCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BudgetProgressItem(
     budget: BudgetProgressUiModel,
@@ -1448,7 +1498,7 @@ private fun BudgetProgressItem(
 
     val percentText = when {
         budget.spentMinor >= budget.limitMinor -> "${budget.percentUsed.roundToInt().coerceAtLeast(100)}%"
-        budget.spentMinor > 0L -> "${budget.percentUsed.toInt().coerceIn(0, 99)}%"
+        budget.spentMinor > 0L -> "${budget.percentUsed.roundToInt().coerceIn(1, 99)}%"
         else -> "0%"
     }
 
@@ -1468,7 +1518,9 @@ private fun BudgetProgressItem(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -1481,7 +1533,9 @@ private fun BudgetProgressItem(
                     text = budget.categoryName,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (budget.isOverall) FontWeight.Bold else FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Text(
@@ -1492,15 +1546,20 @@ private fun BudgetProgressItem(
             )
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            val spentStr = MoneyFormatter.formatAmountOnly(budget.spentMinor, masked = areAmountsHidden)
-            val limitStr = MoneyFormatter.formatSantim(budget.limitMinor, masked = areAmountsHidden)
+            val spentLimitLabel = if (areAmountsHidden) {
+                "••••"
+            } else {
+                val spentStr = MoneyFormatter.formatAmountOnly(budget.spentMinor)
+                val limitStr = MoneyFormatter.formatSantim(budget.limitMinor)
+                "$spentStr / $limitStr"
+            }
             Text(
-                text = if (areAmountsHidden) "$spentStr / $limitStr" else "$spentStr / $limitStr",
+                text = spentLimitLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1671,13 +1730,18 @@ private fun GoalReportProgressItem(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             ) {
                 Text(
                     text = goal.name,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (goal.isCompleted) {
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1697,10 +1761,13 @@ private fun GoalReportProgressItem(
             )
         }
 
-        val savedStr = MoneyFormatter.formatAmountOnly(goal.savedAmountMinor, masked = areAmountsHidden)
-        val targetStr = MoneyFormatter.formatSantim(goal.targetAmountMinor, masked = areAmountsHidden)
+        val savedTargetLabel = if (areAmountsHidden) {
+            "••••"
+        } else {
+            "${MoneyFormatter.formatAmountOnly(goal.savedAmountMinor)} / ${MoneyFormatter.formatSantim(goal.targetAmountMinor)}"
+        }
         Text(
-            text = "$savedStr / $targetStr",
+            text = savedTargetLabel,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

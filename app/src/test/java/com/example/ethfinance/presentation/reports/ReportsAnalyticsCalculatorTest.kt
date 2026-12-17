@@ -1,8 +1,13 @@
 package com.example.ethfinance.presentation.reports
 
 import com.example.ethfinance.core.util.DateUtils
+import com.example.ethfinance.core.util.MoneyFormatter
+import com.example.ethfinance.data.local.db.entity.BudgetEntity
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
+import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.TransactionType
+import com.example.ethfinance.domain.budget.BudgetAlertEvaluator
+import com.example.ethfinance.domain.budget.BudgetAlertStage
 import com.example.ethfinance.domain.model.Budget
 import com.example.ethfinance.domain.model.Transaction
 import org.junit.Assert.assertEquals
@@ -237,5 +242,100 @@ class ReportsAnalyticsCalculatorTest {
         assertTrue(lines[1].contains("\"CBE Account\""))
         assertTrue(lines[1].contains("\"1,240.00 ETB\""))
         assertTrue(lines[1].contains("\"EXPENSE\""))
+    }
+
+    @Test
+    fun categoryGrouping_handlesZeroTotalsAndSingleTinySliceCleanly() {
+        val zeroExpenses = listOf(tx(1, 2L, 0L))
+        assertTrue(
+            ReportsAnalyticsCalculator.buildSlices(zeroExpenses, null, categories, compareEnabled = false).isEmpty()
+        )
+
+        val oneTiny = listOf(
+            tx(1, 2L, 98_000L), // 98%
+            tx(2, 4L, 2_000L)   // 2% (only 1 category under 3% -> keep actual category name)
+        )
+        val slices = ReportsAnalyticsCalculator.buildSlices(oneTiny, null, categories, compareEnabled = false)
+        assertEquals(2, slices.size)
+        assertEquals("Food & Dining", slices[0].categoryName)
+        assertEquals("Airtime & Data", slices[1].categoryName)
+    }
+
+    @Test
+    fun periodComparison_handlesNegativeSavingsAndZeroPrevious() {
+        // Negative savings improving from -1,000 ETB to -500 ETB = +50% better
+        val improvedSavings = ReportsAnalyticsCalculator.computeComparison(
+            current = -50_000L,
+            previous = -100_000L,
+            hasPrevPeriod = true
+        )
+        assertTrue(improvedSavings.hasPreviousData)
+        assertTrue(improvedSavings.isIncrease)
+        assertEquals(50.0, improvedSavings.percentChange, 0.01)
+
+        val zeroPrev = ReportsAnalyticsCalculator.computeComparison(
+            current = 50_000L,
+            previous = 0L,
+            hasPrevPeriod = true
+        )
+        assertFalse(zeroPrev.hasPreviousData)
+        assertEquals("1,240.00 ETB", MoneyFormatter.formatSantim(124_000L))
+    }
+
+    @Test
+    fun budgetPercentColorAndDailyAllowance_followThresholdsAndZeroDayGuard() {
+        val budgets = listOf(
+            Budget(id = 1L, categoryId = 1L, categoryName = "Safe69", categoryColorHex = null, limitAmountMinor = 100_000L),
+            Budget(id = 2L, categoryId = 2L, categoryName = "Warn70", categoryColorHex = null, limitAmountMinor = 100_000L),
+            Budget(id = 3L, categoryId = 4L, categoryName = "Warn99", categoryColorHex = null, limitAmountMinor = 100_000L),
+            Budget(id = 4L, categoryId = 7L, categoryName = "Exact100", categoryColorHex = null, limitAmountMinor = 100_000L)
+        )
+        val txs = listOf(
+            tx(1, 1L, 69_900L),  // 69.9% -> SAFE (green)
+            tx(2, 2L, 70_000L),  // 70.0% -> WARNING (orange)
+            tx(3, 4L, 99_900L),  // 99.9% -> WARNING (orange)
+            tx(4, 7L, 100_000L)  // 100.0% -> EXCEEDED (red)
+        )
+
+        val zeroDaysSafe = ReportsAnalyticsCalculator.buildBudgetProgressItems(budgets, txs, remainingDays = 0)
+        val b1 = zeroDaysSafe.first { it.categoryId == 1L }
+        val b2 = zeroDaysSafe.first { it.categoryId == 2L }
+        val b3 = zeroDaysSafe.first { it.categoryId == 4L }
+        val b4 = zeroDaysSafe.first { it.categoryId == 7L }
+
+        assertEquals(BudgetStatusLevel.SAFE, b1.statusLevel)
+        assertEquals(30_100L, b1.dailyAllowanceMinor) // remainingDays coerced to >= 1
+        assertEquals(1, b1.remainingDays)
+
+        assertEquals(BudgetStatusLevel.WARNING, b2.statusLevel)
+        assertEquals(BudgetStatusLevel.WARNING, b3.statusLevel)
+        assertEquals(BudgetStatusLevel.EXCEEDED, b4.statusLevel)
+        assertEquals(0L, b4.dailyAllowanceMinor)
+    }
+
+    @Test
+    fun alertOnceLogic_triggersOncePerBudgetPerMonthAndResetsNextMonth() {
+        val budget = BudgetEntity(id = 9L, categoryId = 2L, limitMinor = 100_000L, alertThresholdPercent = 80)
+        val expense85 = listOf(
+            TransactionEntity(
+                id = 1L,
+                accountId = 1L,
+                type = TransactionType.EXPENSE,
+                amountMinor = 85_000L,
+                categoryId = 2L,
+                occurredAt = 1_765_000_000_000L
+            )
+        )
+
+        val first = BudgetAlertEvaluator.evaluate(listOf(budget), mapOf(2L to "Food & Dining"), expense85, emptySet(), "2026-12")
+        assertEquals(1, first.size)
+        assertEquals(BudgetAlertStage.THRESHOLD, first.first().stage)
+
+        val sent = first.first().sentKeysToRecord
+        val secondSameMonth = BudgetAlertEvaluator.evaluate(listOf(budget), mapOf(2L to "Food & Dining"), expense85, sent, "2026-12")
+        assertTrue(secondSameMonth.isEmpty())
+
+        val nextMonth = BudgetAlertEvaluator.evaluate(listOf(budget), mapOf(2L to "Food & Dining"), expense85, sent, "2027-01")
+        assertEquals(1, nextMonth.size)
     }
 }
