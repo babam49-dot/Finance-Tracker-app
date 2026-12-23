@@ -319,10 +319,16 @@ fun TransactionRow(
         else -> "-"
     }
 
-    val categoryColor = if (isTransfer) {
-        Color(0xFF2563EB)
-    } else {
-        try {
+    val isUncategorized = !isTransfer && (
+        transaction.categoryName.isNullOrBlank() ||
+            transaction.categoryName.equals("Uncategorized", ignoreCase = true)
+    )
+
+    val categoryColor = when {
+        isTransfer -> Color(0xFF2563EB)
+        isUncategorized && isIncome -> extendedColors.incomeGreen
+        isUncategorized -> extendedColors.expenseRed
+        else -> try {
             Color(android.graphics.Color.parseColor(transaction.categoryColorHex ?: "#9CA3AF"))
         } catch (e: Exception) {
             Color.Gray
@@ -351,6 +357,8 @@ fun TransactionRow(
                 Icon(
                     imageVector = when {
                         isTransfer -> Icons.Default.SwapHoriz
+                        isUncategorized && isIncome -> Icons.Default.ArrowDownward
+                        isUncategorized -> Icons.Default.ArrowUpward
                         transaction.categoryName?.contains("Transport", ignoreCase = true) == true -> Icons.Default.DirectionsCar
                         transaction.categoryName?.contains("Food", ignoreCase = true) == true -> Icons.Default.Restaurant
                         transaction.categoryName?.contains("Groceries", ignoreCase = true) == true -> Icons.Default.ShoppingCart
@@ -366,7 +374,8 @@ fun TransactionRow(
                         transaction.categoryName?.contains("Fees", ignoreCase = true) == true -> Icons.Default.ReceiptLong
                         transaction.categoryName?.contains("Withdrawal", ignoreCase = true) == true -> Icons.Default.Payments
                         transaction.categoryName?.contains("Salary", ignoreCase = true) == true -> Icons.Default.Work
-                        else -> Icons.Default.Category
+                        isIncome -> Icons.Default.ArrowDownward
+                        else -> Icons.Default.ArrowUpward
                     },
                     contentDescription = null,
                     tint = categoryColor,
