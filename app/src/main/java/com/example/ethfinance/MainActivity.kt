@@ -3,6 +3,7 @@ package com.example.ethfinance
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private val pendingNavigationRoute = MutableStateFlow<String?>(null)
     private var isAppUnlocked by mutableStateOf(false)
     private var lockErrorMessage by mutableStateOf<String?>(null)
+    private var pinErrorTrigger by mutableIntStateOf(0)
     private var isAppLockEnabledCache: Boolean = false
 
     private val deviceCredentialLauncher = registerForActivityResult(
@@ -70,11 +73,23 @@ class MainActivity : AppCompatActivity() {
             val language by settingsDataStore.languageFlow.collectAsState(initial = "en")
             val themeMode by settingsDataStore.themeFlow.collectAsState(initial = "SYSTEM")
             val appLockEnabled by settingsDataStore.appLockEnabledFlow.collectAsState(initial = null)
+            val hasAppPin by settingsDataStore.hasAppPinFlow.collectAsState(initial = false)
+            val biometricEnabled by settingsDataStore.appLockBiometricEnabledFlow.collectAsState(initial = true)
+            val hideRecents by settingsDataStore.appLockHideRecentsFlow.collectAsState(initial = false)
+            val lockoutUntilMs by settingsDataStore.appLockLockoutUntilFlow.collectAsState(initial = 0L)
             val pendingRoute by pendingNavigationRoute.collectAsState()
             val isDark = when (themeMode) {
                 "DARK" -> true
                 "LIGHT" -> false
                 else -> isSystemInDarkTheme()
+            }
+
+            LaunchedEffect(appLockEnabled, hideRecents) {
+                if (appLockEnabled == true && hideRecents) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
             }
 
             LaunchedEffect(appLockEnabled) {
@@ -121,8 +136,15 @@ class MainActivity : AppCompatActivity() {
                         }
                         appLockEnabled == true && !isAppUnlocked -> {
                             AppLockScreen(
+                                hasAppPin = hasAppPin,
+                                biometricEnabled = biometricEnabled,
+                                canUseBiometricOrDeviceLock = AppLockHelper.canAuthenticate(this@MainActivity),
+                                lockoutUntilMs = lockoutUntilMs,
                                 errorMessage = lockErrorMessage,
-                                onUnlockClick = { triggerUnlockPrompt() }
+                                pinErrorTrigger = pinErrorTrigger,
+                                onBiometricUnlockClick = { triggerUnlockPrompt() },
+                                onPinSubmitted = { pin -> verifyEnteredPin(pin) },
+                                onForgotPinClick = { triggerForgotPinReset() }
                             )
                         }
                         else -> {
@@ -143,6 +165,51 @@ class MainActivity : AppCompatActivity() {
             isAppUnlocked = false
             lockErrorMessage = null
         }
+    }
+
+    private fun verifyEnteredPin(pin: String) {
+        lifecycleScope.launch {
+            val isValid = settingsDataStore.verifyAppPin(pin)
+            if (isValid) {
+                settingsDataStore.resetPinFailedAttempts()
+                lockErrorMessage = null
+                isAppUnlocked = true
+            } else {
+                val lockoutUntil = settingsDataStore.recordFailedPinAttempt()
+                pinErrorTrigger += 1
+                lockErrorMessage = if (lockoutUntil > 0L) {
+                    "Too many wrong tries. Please wait 30 seconds."
+                } else {
+                    "Incorrect PIN. Try again."
+                }
+            }
+        }
+    }
+
+    private fun triggerForgotPinReset() {
+        lockErrorMessage = null
+        if (!AppLockHelper.canAuthenticate(this)) {
+            lockErrorMessage = "No phone screen lock or fingerprint is set for recovery."
+            return
+        }
+        AppLockHelper.authenticate(
+            activity = this,
+            title = "Reset App PIN",
+            subtitle = "Verify with your phone lock to remove your forgotten PIN",
+            launchDeviceCredentialFallback = { intent ->
+                deviceCredentialLauncher.launch(intent)
+            },
+            onSuccess = {
+                lifecycleScope.launch {
+                    settingsDataStore.clearAppPin()
+                    lockErrorMessage = null
+                    isAppUnlocked = true
+                }
+            },
+            onError = { message ->
+                lockErrorMessage = message
+            }
+        )
     }
 
     private fun triggerUnlockPrompt() {
