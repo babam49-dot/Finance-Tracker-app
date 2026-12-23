@@ -31,6 +31,7 @@ data class SettingsUiState(
     val useEthiopianCalendar: Boolean = false,
     val currencyDisplay: String = "ETB",
     val keepOriginalSms: Boolean = false,
+    val appLockEnabled: Boolean = false,
     val telebirrOnlineCommentsEnabled: Boolean = true,
     val budgetAlertsEnabled: Boolean = true,
     val largeTxAlertEnabled: Boolean = false,
@@ -48,6 +49,7 @@ sealed interface SettingsUiEvent {
     data class SetLanguage(val languageCode: String) : SettingsUiEvent
     data class SetEthiopianCalendar(val enabled: Boolean) : SettingsUiEvent
     data class SetCurrencyDisplay(val currency: String) : SettingsUiEvent
+    data class SetAppLockEnabled(val enabled: Boolean) : SettingsUiEvent
     data class SetTelebirrOnlineComments(val enabled: Boolean) : SettingsUiEvent
     data class SetBudgetAlertsEnabled(val enabled: Boolean) : SettingsUiEvent
     data class SetLargeTxAlertEnabled(val enabled: Boolean) : SettingsUiEvent
@@ -80,6 +82,7 @@ class SettingsViewModel @Inject constructor(
     private data class ExtraFlags(
         val ethCal: Boolean,
         val curr: String,
+        val appLockEnabled: Boolean,
         val telebirrOnline: Boolean,
         val budgetAlerts: Boolean,
         val largeTxEnabled: Boolean,
@@ -103,10 +106,11 @@ class SettingsViewModel @Inject constructor(
             val notifPart1 = combine(
                 settingsRepository.useEthiopianCalendarFlow,
                 settingsRepository.currencyDisplayFlow,
+                settingsRepository.appLockEnabledFlow,
                 settingsRepository.telebirrOnlineCommentsFlow,
                 settingsRepository.budgetAlertsEnabledFlow
-            ) { ethCal, curr, telebirrOnline, budgetAlerts ->
-                listOf(ethCal, curr, telebirrOnline, budgetAlerts)
+            ) { ethCal, curr, appLock, telebirrOnline, budgetAlerts ->
+                listOf(ethCal, curr, appLock, telebirrOnline, budgetAlerts)
             }
 
             val notifPart2 = combine(
@@ -122,8 +126,9 @@ class SettingsViewModel @Inject constructor(
                 ExtraFlags(
                     ethCal = p1[0] as Boolean,
                     curr = p1[1] as String,
-                    telebirrOnline = p1[2] as Boolean,
-                    budgetAlerts = p1[3] as Boolean,
+                    appLockEnabled = p1[2] as Boolean,
+                    telebirrOnline = p1[3] as Boolean,
+                    budgetAlerts = p1[4] as Boolean,
                     largeTxEnabled = p2[0] as Boolean,
                     largeTxThresholdMinor = p2[1] as Long,
                     weeklySummaryEnabled = p2[2] as Boolean,
@@ -140,6 +145,7 @@ class SettingsViewModel @Inject constructor(
                     language = base[4] as String,
                     useEthiopianCalendar = extra.ethCal,
                     currencyDisplay = extra.curr,
+                    appLockEnabled = extra.appLockEnabled,
                     telebirrOnlineCommentsEnabled = extra.telebirrOnline,
                     budgetAlertsEnabled = extra.budgetAlerts,
                     largeTxAlertEnabled = extra.largeTxEnabled,
@@ -175,6 +181,9 @@ class SettingsViewModel @Inject constructor(
             }
             is SettingsUiEvent.SetCurrencyDisplay -> {
                 viewModelScope.launch { settingsRepository.setCurrencyDisplay(event.currency) }
+            }
+            is SettingsUiEvent.SetAppLockEnabled -> {
+                viewModelScope.launch { settingsRepository.setAppLockEnabled(event.enabled) }
             }
             is SettingsUiEvent.SetTelebirrOnlineComments -> {
                 viewModelScope.launch {

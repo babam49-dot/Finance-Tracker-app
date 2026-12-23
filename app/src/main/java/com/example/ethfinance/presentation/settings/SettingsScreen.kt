@@ -63,7 +63,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.ethfinance.R
 import com.example.ethfinance.core.designsystem.LocalExtendedColors
+import com.example.ethfinance.core.util.AppLockHelper
 import com.example.ethfinance.core.util.MoneyFormatter
+import com.example.ethfinance.core.util.findFragmentActivity
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,6 +98,8 @@ fun SettingsScreen(
     var showThresholdDialog by remember { mutableStateOf(false) }
     var thresholdInput by remember { mutableStateOf("") }
     var thresholdError by remember { mutableStateOf<String?>(null) }
+    var showNoDeviceSecurityDialog by remember { mutableStateOf(false) }
+    var appLockMessage by remember { mutableStateOf<String?>(null) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -105,6 +109,12 @@ fun SettingsScreen(
             pendingNotifEnableAction?.invoke() ?: viewModel.onEvent(SettingsUiEvent.SetBudgetAlertsEnabled(true))
         }
         pendingNotifEnableAction = null
+    }
+
+    val deviceCredentialLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        AppLockHelper.onDeviceCredentialResult(result.resultCode)
     }
 
     fun requestOrRunNotificationToggle(onAllowed: () -> Unit) {
@@ -152,6 +162,33 @@ fun SettingsScreen(
                     }
                 ) {
                     Text("Not Now")
+                }
+            }
+        )
+    }
+
+    if (showNoDeviceSecurityDialog) {
+        AlertDialog(
+            onDismissRequest = { showNoDeviceSecurityDialog = false },
+            title = { Text("Set Phone Lock First") },
+            text = {
+                Text(
+                    "To protect your balances with App Lock, please set up a fingerprint, face unlock, or screen lock PIN in your phone settings first."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showNoDeviceSecurityDialog = false
+                        AppLockHelper.openDeviceSecuritySettings(context)
+                    }
+                ) {
+                    Text("Open Security Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNoDeviceSecurityDialog = false }) {
+                    Text("Cancel")
                 }
             }
         )
@@ -308,6 +345,92 @@ fun SettingsScreen(
                         ) {
                             Text("Switch Mode")
                         }
+                    }
+                }
+            }
+
+            // App Lock (Biometric / Device PIN) - placed near top for quick access
+            item {
+                SettingsCard(title = "App Lock") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Biometric / Phone PIN",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (state.appLockEnabled) {
+                                    "Protected — requires phone fingerprint, face, or PIN"
+                                } else {
+                                    "Require your phone fingerprint, face, or PIN to open"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.appLockEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                appLockMessage = null
+                                val activity = context.findFragmentActivity()
+                                if (wantEnabled) {
+                                    if (!AppLockHelper.canAuthenticate(context) || activity == null) {
+                                        showNoDeviceSecurityDialog = true
+                                    } else {
+                                        AppLockHelper.authenticate(
+                                            activity = activity,
+                                            title = "Enable App Lock",
+                                            subtitle = "Verify your fingerprint or phone PIN",
+                                            launchDeviceCredentialFallback = { intent ->
+                                                deviceCredentialLauncher.launch(intent)
+                                            },
+                                            onSuccess = {
+                                                viewModel.onEvent(SettingsUiEvent.SetAppLockEnabled(true))
+                                            },
+                                            onError = { err ->
+                                                if (!err.isNullOrBlank()) {
+                                                    appLockMessage = err
+                                                }
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    if (!AppLockHelper.canAuthenticate(context) || activity == null) {
+                                        viewModel.onEvent(SettingsUiEvent.SetAppLockEnabled(false))
+                                    } else {
+                                        AppLockHelper.authenticate(
+                                            activity = activity,
+                                            title = "Disable App Lock",
+                                            subtitle = "Verify your identity to turn off App Lock",
+                                            launchDeviceCredentialFallback = { intent ->
+                                                deviceCredentialLauncher.launch(intent)
+                                            },
+                                            onSuccess = {
+                                                viewModel.onEvent(SettingsUiEvent.SetAppLockEnabled(false))
+                                            },
+                                            onError = { err ->
+                                                if (!err.isNullOrBlank()) {
+                                                    appLockMessage = err
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    if (!appLockMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = appLockMessage ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extendedColors.expenseRed
+                        )
                     }
                 }
             }

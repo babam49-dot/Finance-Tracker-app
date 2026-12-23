@@ -67,6 +67,12 @@ interface SettingsRepository {
     val useEthiopianCalendarFlow: Flow<Boolean>
     val currencyDisplayFlow: Flow<String>
     val hideAmountsFlow: Flow<Boolean>
+    val appLockEnabledFlow: Flow<Boolean>
+    val hasAppPinFlow: Flow<Boolean>
+    val appLockBiometricEnabledFlow: Flow<Boolean>
+    val appLockHideRecentsFlow: Flow<Boolean>
+    val appLockFailedAttemptsFlow: Flow<Int>
+    val appLockLockoutUntilFlow: Flow<Long>
     val telebirrOnlineCommentsFlow: Flow<Boolean>
     val comparePreviousPeriodFlow: Flow<Boolean>
     val budgetAlertsEnabledFlow: Flow<Boolean>
@@ -83,6 +89,14 @@ interface SettingsRepository {
     suspend fun setEthiopianCalendar(enabled: Boolean)
     suspend fun setCurrencyDisplay(currency: String)
     suspend fun toggleHideAmounts()
+    suspend fun setAppLockEnabled(enabled: Boolean)
+    suspend fun setAppPin(pin: String)
+    suspend fun verifyAppPin(pin: String): Boolean
+    suspend fun clearAppPin()
+    suspend fun setAppLockBiometricEnabled(enabled: Boolean)
+    suspend fun setAppLockHideRecents(enabled: Boolean)
+    suspend fun recordFailedPinAttempt(nowMs: Long = System.currentTimeMillis()): Long
+    suspend fun resetPinFailedAttempts()
     suspend fun setTelebirrOnlineComments(enabled: Boolean)
     suspend fun setComparePreviousPeriod(enabled: Boolean)
     suspend fun setBudgetAlertsEnabled(enabled: Boolean)

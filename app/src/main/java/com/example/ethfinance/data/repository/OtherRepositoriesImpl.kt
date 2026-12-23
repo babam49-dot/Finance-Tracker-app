@@ -182,6 +182,12 @@ class SettingsRepositoryImpl @Inject constructor(
     override val useEthiopianCalendarFlow = settingsDataStore.useEthiopianCalendarFlow
     override val currencyDisplayFlow = settingsDataStore.currencyDisplayFlow
     override val hideAmountsFlow = settingsDataStore.hideAmountsFlow
+    override val appLockEnabledFlow = settingsDataStore.appLockEnabledFlow
+    override val hasAppPinFlow = settingsDataStore.hasAppPinFlow
+    override val appLockBiometricEnabledFlow = settingsDataStore.appLockBiometricEnabledFlow
+    override val appLockHideRecentsFlow = settingsDataStore.appLockHideRecentsFlow
+    override val appLockFailedAttemptsFlow = settingsDataStore.appLockFailedAttemptsFlow
+    override val appLockLockoutUntilFlow = settingsDataStore.appLockLockoutUntilFlow
     override val telebirrOnlineCommentsFlow = settingsDataStore.telebirrOnlineCommentsFlow
     override val comparePreviousPeriodFlow = settingsDataStore.comparePreviousPeriodFlow
     override val budgetAlertsEnabledFlow = settingsDataStore.budgetAlertsEnabledFlow
@@ -198,6 +204,14 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setEthiopianCalendar(enabled: Boolean) = settingsDataStore.setEthiopianCalendar(enabled)
     override suspend fun setCurrencyDisplay(currency: String) = settingsDataStore.setCurrencyDisplay(currency)
     override suspend fun toggleHideAmounts() = settingsDataStore.toggleHideAmounts()
+    override suspend fun setAppLockEnabled(enabled: Boolean) = settingsDataStore.setAppLockEnabled(enabled)
+    override suspend fun setAppPin(pin: String) = settingsDataStore.setAppPin(pin)
+    override suspend fun verifyAppPin(pin: String): Boolean = settingsDataStore.verifyAppPin(pin)
+    override suspend fun clearAppPin() = settingsDataStore.clearAppPin()
+    override suspend fun setAppLockBiometricEnabled(enabled: Boolean) = settingsDataStore.setAppLockBiometricEnabled(enabled)
+    override suspend fun setAppLockHideRecents(enabled: Boolean) = settingsDataStore.setAppLockHideRecents(enabled)
+    override suspend fun recordFailedPinAttempt(nowMs: Long): Long = settingsDataStore.recordFailedPinAttempt(nowMs)
+    override suspend fun resetPinFailedAttempts() = settingsDataStore.resetPinFailedAttempts()
     override suspend fun setTelebirrOnlineComments(enabled: Boolean) = settingsDataStore.setTelebirrOnlineComments(enabled)
     override suspend fun setComparePreviousPeriod(enabled: Boolean) = settingsDataStore.setComparePreviousPeriod(enabled)
     override suspend fun setBudgetAlertsEnabled(enabled: Boolean) = settingsDataStore.setBudgetAlertsEnabled(enabled)

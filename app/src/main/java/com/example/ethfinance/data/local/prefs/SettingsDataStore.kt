@@ -6,10 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.ethfinance.core.util.PinHasher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_settings")
@@ -30,6 +34,12 @@ class SettingsDataStore(private val context: Context) {
         val KEY_HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
         val KEY_KEEP_ORIGINAL_SMS = booleanPreferencesKey("keep_original_sms")
         val KEY_APP_LOCK = booleanPreferencesKey("app_lock")
+        val KEY_APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val KEY_APP_LOCK_PIN_SALT = stringPreferencesKey("app_lock_pin_salt")
+        val KEY_APP_LOCK_BIOMETRIC_ENABLED = booleanPreferencesKey("app_lock_biometric_enabled")
+        val KEY_APP_LOCK_HIDE_RECENTS = booleanPreferencesKey("app_lock_hide_recents")
+        val KEY_APP_LOCK_FAILED_ATTEMPTS = intPreferencesKey("app_lock_failed_attempts")
+        val KEY_APP_LOCK_LOCKOUT_UNTIL = longPreferencesKey("app_lock_lockout_until")
         val KEY_TRACKED_SENDERS = stringSetPreferencesKey("tracked_senders")
         val KEY_TELEBIRR_ONLINE_COMMENTS = booleanPreferencesKey("telebirr_online_comments")
         val KEY_CHECKED_RECEIPTS = stringSetPreferencesKey("checked_telebirr_receipts")
@@ -55,6 +65,22 @@ class SettingsDataStore(private val context: Context) {
     val currencyDisplayFlow: Flow<String> = context.dataStore.data.map { it[KEY_CURRENCY_DISPLAY] ?: "ETB" }
     val hideAmountsFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_AMOUNTS] ?: false }
     val keepOriginalSmsFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEP_ORIGINAL_SMS] ?: false }
+    val appLockEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_APP_LOCK] ?: false }
+    val hasAppPinFlow: Flow<Boolean> = context.dataStore.data.map {
+        !it[KEY_APP_LOCK_PIN_HASH].isNullOrBlank() && !it[KEY_APP_LOCK_PIN_SALT].isNullOrBlank()
+    }
+    val appLockBiometricEnabledFlow: Flow<Boolean> = context.dataStore.data.map {
+        it[KEY_APP_LOCK_BIOMETRIC_ENABLED] ?: true
+    }
+    val appLockHideRecentsFlow: Flow<Boolean> = context.dataStore.data.map {
+        it[KEY_APP_LOCK_HIDE_RECENTS] ?: false
+    }
+    val appLockFailedAttemptsFlow: Flow<Int> = context.dataStore.data.map {
+        it[KEY_APP_LOCK_FAILED_ATTEMPTS] ?: 0
+    }
+    val appLockLockoutUntilFlow: Flow<Long> = context.dataStore.data.map {
+        it[KEY_APP_LOCK_LOCKOUT_UNTIL] ?: 0L
+    }
     val telebirrOnlineCommentsFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_TELEBIRR_ONLINE_COMMENTS] ?: true }
     val checkedReceiptsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_CHECKED_RECEIPTS] ?: emptySet() }
     val comparePreviousPeriodFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_COMPARE_PREVIOUS_PERIOD] ?: false }
@@ -106,6 +132,68 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setKeepOriginalSms(keep: Boolean) {
         context.dataStore.edit { it[KEY_KEEP_ORIGINAL_SMS] = keep }
+    }
+
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_APP_LOCK] = enabled }
+    }
+
+    suspend fun setAppPin(pin: String) {
+        val (saltHex, hashHex) = PinHasher.hashPin(pin)
+        context.dataStore.edit {
+            it[KEY_APP_LOCK_PIN_SALT] = saltHex
+            it[KEY_APP_LOCK_PIN_HASH] = hashHex
+            it[KEY_APP_LOCK_FAILED_ATTEMPTS] = 0
+            it[KEY_APP_LOCK_LOCKOUT_UNTIL] = 0L
+        }
+    }
+
+    suspend fun verifyAppPin(pin: String): Boolean {
+        val prefs = context.dataStore.data.first()
+        return PinHasher.verifyPin(
+            pin = pin,
+            saltHex = prefs[KEY_APP_LOCK_PIN_SALT],
+            expectedHashHex = prefs[KEY_APP_LOCK_PIN_HASH]
+        )
+    }
+
+    suspend fun clearAppPin() {
+        context.dataStore.edit {
+            it.remove(KEY_APP_LOCK_PIN_SALT)
+            it.remove(KEY_APP_LOCK_PIN_HASH)
+            it[KEY_APP_LOCK_FAILED_ATTEMPTS] = 0
+            it[KEY_APP_LOCK_LOCKOUT_UNTIL] = 0L
+        }
+    }
+
+    suspend fun setAppLockBiometricEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_APP_LOCK_BIOMETRIC_ENABLED] = enabled }
+    }
+
+    suspend fun setAppLockHideRecents(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_APP_LOCK_HIDE_RECENTS] = enabled }
+    }
+
+    suspend fun recordFailedPinAttempt(nowMs: Long = System.currentTimeMillis()): Long {
+        var lockoutUntil = 0L
+        context.dataStore.edit { prefs ->
+            val attempts = (prefs[KEY_APP_LOCK_FAILED_ATTEMPTS] ?: 0) + 1
+            if (attempts >= PinHasher.MAX_FAILED_ATTEMPTS) {
+                lockoutUntil = nowMs + PinHasher.LOCKOUT_DURATION_MS
+                prefs[KEY_APP_LOCK_FAILED_ATTEMPTS] = 0
+                prefs[KEY_APP_LOCK_LOCKOUT_UNTIL] = lockoutUntil
+            } else {
+                prefs[KEY_APP_LOCK_FAILED_ATTEMPTS] = attempts
+            }
+        }
+        return lockoutUntil
+    }
+
+    suspend fun resetPinFailedAttempts() {
+        context.dataStore.edit {
+            it[KEY_APP_LOCK_FAILED_ATTEMPTS] = 0
+            it[KEY_APP_LOCK_LOCKOUT_UNTIL] = 0L
+        }
     }
 
     suspend fun setTelebirrOnlineComments(enabled: Boolean) {
