@@ -32,6 +32,9 @@ data class SettingsUiState(
     val currencyDisplay: String = "ETB",
     val keepOriginalSms: Boolean = false,
     val appLockEnabled: Boolean = false,
+    val hasAppPin: Boolean = false,
+    val appLockBiometricEnabled: Boolean = true,
+    val appLockHideRecents: Boolean = false,
     val telebirrOnlineCommentsEnabled: Boolean = true,
     val budgetAlertsEnabled: Boolean = true,
     val largeTxAlertEnabled: Boolean = false,
@@ -50,6 +53,10 @@ sealed interface SettingsUiEvent {
     data class SetEthiopianCalendar(val enabled: Boolean) : SettingsUiEvent
     data class SetCurrencyDisplay(val currency: String) : SettingsUiEvent
     data class SetAppLockEnabled(val enabled: Boolean) : SettingsUiEvent
+    data class SetAppLockBiometricEnabled(val enabled: Boolean) : SettingsUiEvent
+    data class SetAppLockHideRecents(val enabled: Boolean) : SettingsUiEvent
+    data class SetAppPin(val pin: String, val enableAppLock: Boolean = false) : SettingsUiEvent
+    data object ClearAppPin : SettingsUiEvent
     data class SetTelebirrOnlineComments(val enabled: Boolean) : SettingsUiEvent
     data class SetBudgetAlertsEnabled(val enabled: Boolean) : SettingsUiEvent
     data class SetLargeTxAlertEnabled(val enabled: Boolean) : SettingsUiEvent
@@ -79,10 +86,17 @@ class SettingsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
+    private data class AppLockFlags(
+        val appLockEnabled: Boolean,
+        val hasAppPin: Boolean,
+        val biometricEnabled: Boolean,
+        val hideRecents: Boolean
+    )
+
     private data class ExtraFlags(
         val ethCal: Boolean,
         val curr: String,
-        val appLockEnabled: Boolean,
+        val appLock: AppLockFlags,
         val telebirrOnline: Boolean,
         val budgetAlerts: Boolean,
         val largeTxEnabled: Boolean,
@@ -103,10 +117,24 @@ class SettingsViewModel @Inject constructor(
                 listOf(mode, theme, fontScale, bold, lang)
             }
 
+            val appLockFlow = combine(
+                settingsRepository.appLockEnabledFlow,
+                settingsRepository.hasAppPinFlow,
+                settingsRepository.appLockBiometricEnabledFlow,
+                settingsRepository.appLockHideRecentsFlow
+            ) { enabled, hasPin, bio, hideRecents ->
+                AppLockFlags(
+                    appLockEnabled = enabled,
+                    hasAppPin = hasPin,
+                    biometricEnabled = bio,
+                    hideRecents = hideRecents
+                )
+            }
+
             val notifPart1 = combine(
                 settingsRepository.useEthiopianCalendarFlow,
                 settingsRepository.currencyDisplayFlow,
-                settingsRepository.appLockEnabledFlow,
+                appLockFlow,
                 settingsRepository.telebirrOnlineCommentsFlow,
                 settingsRepository.budgetAlertsEnabledFlow
             ) { ethCal, curr, appLock, telebirrOnline, budgetAlerts ->
@@ -126,7 +154,7 @@ class SettingsViewModel @Inject constructor(
                 ExtraFlags(
                     ethCal = p1[0] as Boolean,
                     curr = p1[1] as String,
-                    appLockEnabled = p1[2] as Boolean,
+                    appLock = p1[2] as AppLockFlags,
                     telebirrOnline = p1[3] as Boolean,
                     budgetAlerts = p1[4] as Boolean,
                     largeTxEnabled = p2[0] as Boolean,
@@ -145,7 +173,10 @@ class SettingsViewModel @Inject constructor(
                     language = base[4] as String,
                     useEthiopianCalendar = extra.ethCal,
                     currencyDisplay = extra.curr,
-                    appLockEnabled = extra.appLockEnabled,
+                    appLockEnabled = extra.appLock.appLockEnabled,
+                    hasAppPin = extra.appLock.hasAppPin,
+                    appLockBiometricEnabled = extra.appLock.biometricEnabled,
+                    appLockHideRecents = extra.appLock.hideRecents,
                     telebirrOnlineCommentsEnabled = extra.telebirrOnline,
                     budgetAlertsEnabled = extra.budgetAlerts,
                     largeTxAlertEnabled = extra.largeTxEnabled,
@@ -184,6 +215,23 @@ class SettingsViewModel @Inject constructor(
             }
             is SettingsUiEvent.SetAppLockEnabled -> {
                 viewModelScope.launch { settingsRepository.setAppLockEnabled(event.enabled) }
+            }
+            is SettingsUiEvent.SetAppLockBiometricEnabled -> {
+                viewModelScope.launch { settingsRepository.setAppLockBiometricEnabled(event.enabled) }
+            }
+            is SettingsUiEvent.SetAppLockHideRecents -> {
+                viewModelScope.launch { settingsRepository.setAppLockHideRecents(event.enabled) }
+            }
+            is SettingsUiEvent.SetAppPin -> {
+                viewModelScope.launch {
+                    settingsRepository.setAppPin(event.pin)
+                    if (event.enableAppLock) {
+                        settingsRepository.setAppLockEnabled(true)
+                    }
+                }
+            }
+            is SettingsUiEvent.ClearAppPin -> {
+                viewModelScope.launch { settingsRepository.clearAppPin() }
             }
             is SettingsUiEvent.SetTelebirrOnlineComments -> {
                 viewModelScope.launch {
@@ -260,5 +308,9 @@ class SettingsViewModel @Inject constructor(
                 notificationHelper.sendTestNotification()
             }
         }
+    }
+
+    suspend fun verifyAppPin(pin: String): Boolean {
+        return settingsRepository.verifyAppPin(pin)
     }
 }
