@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.example.ethfinance.data.local.db.entity.BillReminderEntity
 import com.example.ethfinance.data.local.db.entity.BudgetEntity
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.db.entity.GoalEntity
@@ -132,5 +133,30 @@ interface GoalDao {
     suspend fun deleteGoal(id: Long)
 
     @Query("DELETE FROM savings_goals")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface BillReminderDao {
+
+    @Query("SELECT * FROM bill_reminders ORDER BY isPaidOneTime ASC, isEnabled DESC, nextDueDateMillis ASC")
+    fun getAllBillsFlow(): Flow<List<BillReminderEntity>>
+
+    @Query("SELECT * FROM bill_reminders WHERE isEnabled = 1 AND isPaidOneTime = 0 ORDER BY nextDueDateMillis ASC")
+    suspend fun getActiveBills(): List<BillReminderEntity>
+
+    @Query("SELECT * FROM bill_reminders WHERE id = :id LIMIT 1")
+    suspend fun getBillById(id: Long): BillReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBill(bill: BillReminderEntity): Long
+
+    @Update
+    suspend fun updateBill(bill: BillReminderEntity)
+
+    @Query("DELETE FROM bill_reminders WHERE id = :id")
+    suspend fun deleteBill(id: Long)
+
+    @Query("DELETE FROM bill_reminders")
     suspend fun deleteAll()
 }

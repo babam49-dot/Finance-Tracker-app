@@ -2,6 +2,7 @@ package com.example.ethfinance.data.repository
 
 import com.example.ethfinance.data.local.db.dao.AccountDao
 import com.example.ethfinance.data.local.db.dao.AccountSpending
+import com.example.ethfinance.data.local.db.dao.BillReminderDao
 import com.example.ethfinance.data.local.db.dao.BudgetDao
 import com.example.ethfinance.data.local.db.dao.CategoryDao
 import com.example.ethfinance.data.local.db.dao.CategorySpending
@@ -12,17 +13,22 @@ import com.example.ethfinance.data.local.db.dao.TransactionDao
 import com.example.ethfinance.data.local.db.dao.UserRuleDao
 import com.example.ethfinance.data.local.db.entity.AccountEntity
 import com.example.ethfinance.data.local.db.entity.AccountType
+import com.example.ethfinance.data.local.db.entity.BillFrequency
+import com.example.ethfinance.data.local.db.entity.BillReminderEntity
 import com.example.ethfinance.data.local.db.entity.BudgetEntity
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.db.entity.GoalEntity
 import com.example.ethfinance.data.local.prefs.SettingsDataStore
 import com.example.ethfinance.core.util.MoneyFormatter
+import com.example.ethfinance.domain.bill.BillScheduleCalculator
 import com.example.ethfinance.domain.goal.GoalAlertChecker
 import com.example.ethfinance.domain.model.Account
+import com.example.ethfinance.domain.model.BillReminder
 import com.example.ethfinance.domain.model.Budget
 import com.example.ethfinance.domain.model.Goal
 import com.example.ethfinance.domain.model.Transaction
 import com.example.ethfinance.domain.repository.AccountRepository
+import com.example.ethfinance.domain.repository.BillReminderRepository
 import com.example.ethfinance.domain.repository.BudgetRepository
 import com.example.ethfinance.domain.repository.GoalDepositResult
 import com.example.ethfinance.domain.repository.GoalRepository
@@ -439,5 +445,149 @@ class GoalRepositoryImpl @Inject constructor(
         deadlineMillis = deadlineMillis,
         createdAt = createdAt,
         isCompleted = isCompleted
+    )
+}
+
+@Singleton
+class BillReminderRepositoryImpl @Inject constructor(
+    private val billReminderDao: BillReminderDao,
+    private val categoryDao: CategoryDao
+) : BillReminderRepository {
+
+    override fun getBillsFlow(): Flow<List<BillReminder>> {
+        return combine(
+            billReminderDao.getAllBillsFlow(),
+            categoryDao.getAllCategoriesFlow()
+        ) { bills, categories ->
+            val categoryMap = categories.associateBy { it.id }
+            bills.map { it.toDomain(categoryMap[it.categoryId]?.nameResKey) }
+        }
+    }
+
+    override suspend fun getActiveBills(): List<BillReminder> {
+        return billReminderDao.getActiveBills().map { entity ->
+            val categoryName = entity.categoryId?.let { categoryDao.getCategoryById(it)?.nameResKey }
+            entity.toDomain(categoryName)
+        }
+    }
+
+    override suspend fun getBillById(id: Long): BillReminder? {
+        val entity = billReminderDao.getBillById(id) ?: return null
+        val categoryName = entity.categoryId?.let { categoryDao.getCategoryById(it)?.nameResKey }
+        return entity.toDomain(categoryName)
+    }
+
+    override suspend fun createBill(
+        name: String,
+        amountMinor: Long?,
+        categoryId: Long?,
+        frequency: BillFrequency,
+        nextDueDateMillis: Long,
+        remindDaysBefore: Int,
+        note: String?
+    ): Long {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Bill name cannot be empty." }
+        if (amountMinor != null) {
+            require(amountMinor > 0L) { "Bill amount must be greater than 0." }
+        }
+        require(nextDueDateMillis > 0L) { "Please pick a valid due date." }
+
+        return billReminderDao.insertBill(
+            BillReminderEntity(
+                name = cleanName,
+                amountMinor = amountMinor,
+                categoryId = categoryId,
+                frequency = frequency,
+                nextDueDateMillis = BillScheduleCalculator.startOfDayMillis(nextDueDateMillis),
+                remindDaysBefore = remindDaysBefore.coerceIn(0, 30),
+                note = note?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        )
+    }
+
+    override suspend fun updateBill(
+        id: Long,
+        name: String,
+        amountMinor: Long?,
+        categoryId: Long?,
+        frequency: BillFrequency,
+        nextDueDateMillis: Long,
+        remindDaysBefore: Int,
+        isEnabled: Boolean,
+        note: String?
+    ) {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Bill name cannot be empty." }
+        if (amountMinor != null) {
+            require(amountMinor > 0L) { "Bill amount must be greater than 0." }
+        }
+        require(nextDueDateMillis > 0L) { "Please pick a valid due date." }
+
+        val existing = billReminderDao.getBillById(id)
+            ?: throw IllegalArgumentException("Bill reminder not found.")
+
+        billReminderDao.updateBill(
+            existing.copy(
+                name = cleanName,
+                amountMinor = amountMinor,
+                categoryId = categoryId,
+                frequency = frequency,
+                nextDueDateMillis = BillScheduleCalculator.startOfDayMillis(nextDueDateMillis),
+                remindDaysBefore = remindDaysBefore.coerceIn(0, 30),
+                isEnabled = isEnabled,
+                note = note?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        )
+    }
+
+    override suspend fun markBillPaid(id: Long, paidAtMillis: Long): BillReminder {
+        val existing = billReminderDao.getBillById(id)
+            ?: throw IllegalArgumentException("Bill reminder not found.")
+
+        val updated = if (existing.frequency == BillFrequency.ONE_TIME) {
+            existing.copy(
+                isPaidOneTime = true,
+                lastPaidAtMillis = paidAtMillis
+            )
+        } else {
+            existing.copy(
+                nextDueDateMillis = BillScheduleCalculator.computeNextDueDate(
+                    currentDueDateMillis = existing.nextDueDateMillis,
+                    frequency = existing.frequency
+                ),
+                isPaidOneTime = false,
+                lastPaidAtMillis = paidAtMillis
+            )
+        }
+        billReminderDao.updateBill(updated)
+        val categoryName = updated.categoryId?.let { categoryDao.getCategoryById(it)?.nameResKey }
+        return updated.toDomain(categoryName)
+    }
+
+    override suspend fun setBillEnabled(id: Long, enabled: Boolean) {
+        val existing = billReminderDao.getBillById(id)
+            ?: throw IllegalArgumentException("Bill reminder not found.")
+        billReminderDao.updateBill(existing.copy(isEnabled = enabled))
+    }
+
+    override suspend fun deleteBill(id: Long) {
+        billReminderDao.deleteBill(id)
+    }
+
+    private fun BillReminderEntity.toDomain(categoryName: String?) = BillReminder(
+        id = id,
+        name = name,
+        amountMinor = amountMinor,
+        categoryId = categoryId,
+        categoryName = categoryName,
+        frequency = frequency,
+        nextDueDateMillis = nextDueDateMillis,
+        remindDaysBefore = remindDaysBefore,
+        isPaidOneTime = isPaidOneTime,
+        isEnabled = isEnabled,
+        note = note,
+        lastPaidAtMillis = lastPaidAtMillis,
+        createdAt = createdAt
     )
 }

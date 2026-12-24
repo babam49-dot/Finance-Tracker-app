@@ -2,6 +2,7 @@ package com.example.ethfinance.data.local.db.converters
 
 import androidx.room.TypeConverter
 import com.example.ethfinance.data.local.db.entity.AccountType
+import com.example.ethfinance.data.local.db.entity.BillFrequency
 import com.example.ethfinance.data.local.db.entity.CategorySource
 import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.TransactionType
@@ -46,4 +47,11 @@ class Converters {
     @TypeConverter
     fun toRuleMatchType(value: String?): RuleMatchType? =
         value?.let { runCatching { RuleMatchType.valueOf(it) }.getOrNull() }
+
+    @TypeConverter
+    fun fromBillFrequency(frequency: BillFrequency?): String? = frequency?.name
+
+    @TypeConverter
+    fun toBillFrequency(value: String?): BillFrequency? =
+        value?.let { runCatching { BillFrequency.valueOf(it) }.getOrNull() }
 }

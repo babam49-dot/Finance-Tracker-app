@@ -5,10 +5,12 @@ import com.example.ethfinance.data.local.db.dao.CashFlowSummary
 import com.example.ethfinance.data.local.db.dao.CategorySpending
 import com.example.ethfinance.data.local.db.dao.MerchantSpend
 import com.example.ethfinance.data.local.db.entity.AccountEntity
+import com.example.ethfinance.data.local.db.entity.BillFrequency
 import com.example.ethfinance.data.local.db.entity.CategoryEntity
 import com.example.ethfinance.data.local.db.entity.TransactionEntity
 import com.example.ethfinance.data.local.db.entity.UserRuleEntity
 import com.example.ethfinance.domain.model.Account
+import com.example.ethfinance.domain.model.BillReminder
 import com.example.ethfinance.domain.model.Budget
 import com.example.ethfinance.domain.model.Goal
 import com.example.ethfinance.domain.model.LearnedRule
@@ -130,4 +132,33 @@ interface GoalRepository {
     suspend fun depositToGoal(id: Long, amountMinor: Long): GoalDepositResult
     suspend fun withdrawFromGoal(id: Long, amountMinor: Long): Goal
     suspend fun deleteGoal(id: Long)
+}
+
+interface BillReminderRepository {
+    fun getBillsFlow(): Flow<List<BillReminder>>
+    suspend fun getActiveBills(): List<BillReminder>
+    suspend fun getBillById(id: Long): BillReminder?
+    suspend fun createBill(
+        name: String,
+        amountMinor: Long?,
+        categoryId: Long?,
+        frequency: BillFrequency,
+        nextDueDateMillis: Long,
+        remindDaysBefore: Int,
+        note: String?
+    ): Long
+    suspend fun updateBill(
+        id: Long,
+        name: String,
+        amountMinor: Long?,
+        categoryId: Long?,
+        frequency: BillFrequency,
+        nextDueDateMillis: Long,
+        remindDaysBefore: Int,
+        isEnabled: Boolean,
+        note: String?
+    )
+    suspend fun markBillPaid(id: Long, paidAtMillis: Long = System.currentTimeMillis()): BillReminder
+    suspend fun setBillEnabled(id: Long, enabled: Boolean)
+    suspend fun deleteBill(id: Long)
 }

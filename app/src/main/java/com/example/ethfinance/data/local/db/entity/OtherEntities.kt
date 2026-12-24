@@ -51,3 +51,28 @@ data class GoalEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val isCompleted: Boolean = false
 )
+
+enum class BillFrequency {
+    ONE_TIME,
+    WEEKLY,
+    MONTHLY,
+    QUARTERLY,
+    YEARLY
+}
+
+@Entity(tableName = "bill_reminders")
+data class BillReminderEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val name: String,
+    val amountMinor: Long? = null,
+    val categoryId: Long? = null,
+    val frequency: BillFrequency = BillFrequency.MONTHLY,
+    val nextDueDateMillis: Long,
+    val remindDaysBefore: Int = 1,
+    val isPaidOneTime: Boolean = false,
+    val isEnabled: Boolean = true,
+    val note: String? = null,
+    val lastPaidAtMillis: Long? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)

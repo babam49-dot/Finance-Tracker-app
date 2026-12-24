@@ -1,6 +1,7 @@
 package com.example.ethfinance.domain.model
 
 import com.example.ethfinance.data.local.db.entity.AccountType
+import com.example.ethfinance.data.local.db.entity.BillFrequency
 import com.example.ethfinance.data.local.db.entity.CategorySource
 import com.example.ethfinance.data.local.db.entity.RuleMatchType
 import com.example.ethfinance.data.local.db.entity.TransactionType
@@ -91,4 +92,27 @@ data class Goal(
     val deadlineMillis: Long,
     val createdAt: Long = System.currentTimeMillis(),
     val isCompleted: Boolean = false
+)
+
+enum class BillStatus {
+    UPCOMING,
+    DUE_TODAY,
+    OVERDUE,
+    PAID
+}
+
+data class BillReminder(
+    val id: Long = 0,
+    val name: String,
+    val amountMinor: Long? = null,
+    val categoryId: Long? = null,
+    val categoryName: String? = null,
+    val frequency: BillFrequency = BillFrequency.MONTHLY,
+    val nextDueDateMillis: Long,
+    val remindDaysBefore: Int = 1,
+    val isPaidOneTime: Boolean = false,
+    val isEnabled: Boolean = true,
+    val note: String? = null,
+    val lastPaidAtMillis: Long? = null,
+    val createdAt: Long = System.currentTimeMillis()
 )
