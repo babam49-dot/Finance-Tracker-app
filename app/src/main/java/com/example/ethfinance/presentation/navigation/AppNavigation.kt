@@ -60,6 +60,10 @@ import com.example.ethfinance.R
 import com.example.ethfinance.core.designsystem.LocalExtendedColors
 import com.example.ethfinance.presentation.addCash.AddCashScreen
 import com.example.ethfinance.presentation.addCash.AddCashViewModel
+import com.example.ethfinance.presentation.bills.BillEditorScreen
+import com.example.ethfinance.presentation.bills.BillEditorViewModel
+import com.example.ethfinance.presentation.bills.ManageBillsScreen
+import com.example.ethfinance.presentation.bills.ManageBillsViewModel
 import com.example.ethfinance.presentation.budgets.ManageBudgetsScreen
 import com.example.ethfinance.presentation.budgets.ManageBudgetsViewModel
 import com.example.ethfinance.presentation.goals.GoalEditorScreen
@@ -294,6 +298,12 @@ fun AppNavigation(
                     },
                     onNavigateToCreateGoal = {
                         navController.navigate(Screen.GoalEditor.createRoute())
+                    },
+                    onNavigateToManageBills = {
+                        navController.navigate(Screen.ManageBills.route)
+                    },
+                    onNavigateToCreateBill = {
+                        navController.navigate(Screen.BillEditor.createRoute())
                     }
                 )
             }
@@ -403,6 +413,68 @@ fun AppNavigation(
             ) {
                 val viewModel: GoalEditorViewModel = hiltViewModel()
                 GoalEditorScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = Screen.ManageBills.route,
+                enterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(280)
+                    ) + fadeIn(animationSpec = tween(240))
+                },
+                exitTransition = {
+                    fadeOut(animationSpec = tween(180))
+                },
+                popEnterTransition = {
+                    fadeIn(animationSpec = tween(220))
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(260)
+                    ) + fadeOut(animationSpec = tween(200))
+                }
+            ) {
+                val viewModel: ManageBillsViewModel = hiltViewModel()
+                ManageBillsScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() },
+                    onNavigateToCreateBill = {
+                        navController.navigate(Screen.BillEditor.createRoute())
+                    },
+                    onNavigateToEditBill = { billId ->
+                        navController.navigate(Screen.BillEditor.createRoute(billId))
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.BillEditor.route,
+                arguments = listOf(
+                    navArgument("billId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }
+                ),
+                enterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(280)
+                    ) + fadeIn(animationSpec = tween(240))
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(260)
+                    ) + fadeOut(animationSpec = tween(200))
+                }
+            ) {
+                val viewModel: BillEditorViewModel = hiltViewModel()
+                BillEditorScreen(
                     viewModel = viewModel,
                     onNavigateBack = { navController.popBackStack() }
                 )
