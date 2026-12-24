@@ -9,6 +9,7 @@ import com.example.ethfinance.data.demo.DemoSeeder
 import com.example.ethfinance.data.local.prefs.SettingsDataStore
 import com.example.ethfinance.data.sms.TelebirrReceiptSyncScheduler
 import com.example.ethfinance.domain.alerts.WeeklySummaryScheduler
+import com.example.ethfinance.domain.bill.BillReminderScheduler
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +39,9 @@ class App : Application(), Configuration.Provider {
     lateinit var weeklySummaryScheduler: WeeklySummaryScheduler
 
     @Inject
+    lateinit var billReminderScheduler: BillReminderScheduler
+
+    @Inject
     lateinit var dispatcherProvider: DispatcherProvider
 
     private val applicationScope = CoroutineScope(SupervisorJob())
@@ -61,6 +65,7 @@ class App : Application(), Configuration.Provider {
             if (settingsDataStore.weeklySummaryEnabledFlow.first()) {
                 weeklySummaryScheduler.scheduleNextSundayEvening()
             }
+            billReminderScheduler.scheduleDailyCheck()
         }
     }
 }

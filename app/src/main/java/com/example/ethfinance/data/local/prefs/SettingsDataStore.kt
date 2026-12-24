@@ -54,6 +54,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_UNUSUAL_SPENDING_ENABLED = booleanPreferencesKey("unusual_spending_enabled")
         val KEY_SENT_UNUSUAL_ALERTS = stringSetPreferencesKey("sent_unusual_alerts")
         val KEY_SENT_WEEKLY_SUMMARY_WEEK = stringPreferencesKey("sent_weekly_summary_week")
+        val KEY_SENT_BILL_ALERTS = stringSetPreferencesKey("sent_bill_alerts")
     }
 
     val modeFlow: Flow<String> = context.dataStore.data.map { it[KEY_MODE] ?: "DEMO" }
@@ -94,6 +95,7 @@ class SettingsDataStore(private val context: Context) {
     val unusualSpendingEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_UNUSUAL_SPENDING_ENABLED] ?: false }
     val sentUnusualAlertsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_SENT_UNUSUAL_ALERTS] ?: emptySet() }
     val sentWeeklySummaryWeekFlow: Flow<String?> = context.dataStore.data.map { it[KEY_SENT_WEEKLY_SUMMARY_WEEK] }
+    val sentBillAlertsFlow: Flow<Set<String>> = context.dataStore.data.map { it[KEY_SENT_BILL_ALERTS] ?: emptySet() }
 
     suspend fun setMode(mode: String) {
         context.dataStore.edit { it[KEY_MODE] = mode }
@@ -300,5 +302,14 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun markWeeklySummarySent(weekKey: String) {
         context.dataStore.edit { it[KEY_SENT_WEEKLY_SUMMARY_WEEK] = weekKey }
+    }
+
+    suspend fun recordSentBillAlerts(dateKey: String, newKeys: Set<String>) {
+        if (newKeys.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_SENT_BILL_ALERTS] ?: emptySet()
+            val todayOnly = current.filter { it.startsWith("$dateKey:") }.toSet()
+            prefs[KEY_SENT_BILL_ALERTS] = todayOnly + newKeys
+        }
     }
 }

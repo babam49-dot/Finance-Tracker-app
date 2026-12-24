@@ -252,6 +252,10 @@ class MainActivity : AppCompatActivity() {
                 pendingNavigationRoute.value = Screen.ManageGoals.route
                 intent.removeExtra(NotificationHelper.EXTRA_NAVIGATE_TO)
             }
+            NotificationHelper.DEST_BILLS -> {
+                pendingNavigationRoute.value = Screen.ManageBills.route
+                intent.removeExtra(NotificationHelper.EXTRA_NAVIGATE_TO)
+            }
             NotificationHelper.DEST_TRANSACTIONS -> {
                 pendingNavigationRoute.value = Screen.Transactions.route
                 intent.removeExtra(NotificationHelper.EXTRA_NAVIGATE_TO)

@@ -28,9 +28,11 @@ class NotificationHelper @Inject constructor(
         const val CHANNEL_BUDGET_ALERTS = "channel_budget_alerts"
         const val CHANNEL_GOAL_ALERTS = "channel_goal_alerts"
         const val CHANNEL_EXTRA_ALERTS = "channel_extra_alerts"
+        const val CHANNEL_BILL_REMINDERS = "channel_bill_reminders"
         const val EXTRA_NAVIGATE_TO = "extra_navigate_to"
         const val DEST_REPORTS = "reports"
         const val DEST_GOALS = "manage_goals"
+        const val DEST_BILLS = "manage_bills"
         const val DEST_TRANSACTIONS = "transactions"
         private const val NOTIFICATION_SYNC_ID = 1001
         private const val NOTIFICATION_TEST_ID = 1002
@@ -83,12 +85,22 @@ class NotificationHelper @Inject constructor(
                 enableVibration(true)
             }
 
+            val billChannel = NotificationChannel(
+                CHANNEL_BILL_REMINDERS,
+                "Bill Reminders",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Reminders for upcoming, due today, and overdue bills"
+                enableVibration(true)
+            }
+
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(txChannel)
             manager.createNotificationChannel(syncChannel)
             manager.createNotificationChannel(budgetChannel)
             manager.createNotificationChannel(goalChannel)
             manager.createNotificationChannel(extraChannel)
+            manager.createNotificationChannel(billChannel)
         }
     }
 
@@ -216,6 +228,18 @@ class NotificationHelper @Inject constructor(
         title = title,
         message = message,
         navigateTo = DEST_GOALS
+    )
+
+    fun notifyBillReminder(
+        notificationId: Int,
+        title: String,
+        message: String
+    ): Boolean = postTargetedAlert(
+        channelId = CHANNEL_BILL_REMINDERS,
+        notificationId = notificationId,
+        title = title,
+        message = message,
+        navigateTo = DEST_BILLS
     )
 
     fun notifyExtraAlert(
